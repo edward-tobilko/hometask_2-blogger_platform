@@ -29,9 +29,15 @@ export class PairGameController {
   // * Connect current user to existing random pending pair or create new pair which will be waiting second player.
   @HttpCode(200)
   @Post('/connection')
-  connection(@CurrentUserFromRequest() currentUser: { id: string }) {
+  async connection(
+    @CurrentUserFromRequest() currentUser: { id: string },
+  ): Promise<PairGameViewModel> {
     const command = new ConnectToPairCommand(currentUser.id);
 
-    return this.commandBus.execute(command);
+    await this.commandBus.execute(command);
+
+    const query = new GetMyCurrentGameQuery(currentUser.id);
+
+    return this.queryBus.execute(query);
   }
 }
