@@ -1,12 +1,14 @@
-import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
+import { IQueryHandler, Query, QueryHandler } from '@nestjs/cqrs';
 
 import { PairGameViewModel } from '../../api/view-dto/pair-game.view-dto';
 import { PairGameQueryRepository } from '../../infrastructure/repositories/pair-game-query.repo';
 import { DomainException } from 'src/core/exceptions/domain.exception';
 import { DomainExceptionCode } from 'src/core/exceptions/domain.exception-codes';
 
-export class GetMyCurrentGameQuery {
-  constructor(public userId: string) {}
+export class GetMyCurrentGameQuery extends Query<PairGameViewModel> {
+  constructor(public readonly userId: string) {
+    super();
+  }
 }
 
 @QueryHandler(GetMyCurrentGameQuery)
