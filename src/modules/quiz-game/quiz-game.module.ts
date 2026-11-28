@@ -16,31 +16,48 @@ import { GameOrmEntity } from './pair-game/infrastructure/schemas/game-orm.entit
 import { PlayerProgressOrmEntity } from './pair-game/infrastructure/schemas/player-progress-orm.entity';
 import { PairGameRepository } from './pair-game/infrastructure/repositories/pair-game.repo';
 import { ConnectToPairUseCase } from './pair-game/application/use-cases/connect-to-pair.use-case';
+import { GetMyCurrentGameHandler } from './pair-game/application/queries/get-my-current-game.query';
+import { PairGameQueryRepository } from './pair-game/infrastructure/repositories/pair-game-query.repo';
 
-@Module({
-  imports: [
-    TypeOrmModule.forFeature([
-      QuestionOrmEntity,
-      GameOrmEntity,
-      PlayerProgressOrmEntity,
-    ]),
-  ],
+const entities = [QuestionOrmEntity, GameOrmEntity, PlayerProgressOrmEntity];
 
-  controllers: [SaQuestionsController, PairGameController],
-
-  providers: [
+const useCases = {
+  questions: [
     CreateQuestionUseCase,
     DeleteQuestionUseCase,
     UpdateQuestionUseCase,
     PublishQuestionUseCase,
-    ConnectToPairUseCase,
+  ],
 
-    GetQuestionByIdHandler,
-    GetAllQuestionsHandler,
+  pairGames: [ConnectToPairUseCase],
+};
 
-    QuestionsRepository,
-    QuestionsQueryRepository,
-    PairGameRepository,
+const handlers = {
+  questions: [GetQuestionByIdHandler, GetAllQuestionsHandler],
+
+  pairGames: [GetMyCurrentGameHandler],
+};
+
+const repositories = {
+  questions: [QuestionsRepository, QuestionsQueryRepository],
+
+  pairGames: [PairGameRepository, PairGameQueryRepository],
+};
+
+@Module({
+  imports: [TypeOrmModule.forFeature([...entities])],
+
+  controllers: [SaQuestionsController, PairGameController],
+
+  providers: [
+    ...useCases.questions,
+    ...useCases.pairGames,
+
+    ...handlers.questions,
+    ...handlers.pairGames,
+
+    ...repositories.questions,
+    ...repositories.pairGames,
   ],
 
   exports: [],
