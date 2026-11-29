@@ -16,18 +16,20 @@ export class PairGameRepository {
     private playerProgressRepo: Repository<PlayerProgressOrmEntity>,
   ) {}
 
+  async findPendingGame(): Promise<GameOrmEntity | null> {
+    return this.gameRepo.findOne({
+      where: {
+        status: GameStatusEnum.PENDING_SECOND_PLAYER,
+      },
+      order: { pairCreatedDate: 'ASC' },
+    });
+  }
+
   async saveGame(
     entity: GameOrmEntity,
     manager: EntityManager,
   ): Promise<GameOrmEntity> {
     return manager.getRepository(GameOrmEntity).save(entity);
-  }
-
-  async savePlayerProgress(
-    entity: PlayerProgressOrmEntity,
-    manager: EntityManager,
-  ): Promise<PlayerProgressOrmEntity> {
-    return manager.getRepository(PlayerProgressOrmEntity).save(entity);
   }
 
   async findUnfinishedGameProgressByUserId(
@@ -37,7 +39,7 @@ export class PairGameRepository {
       where: {
         userId,
 
-        // * условие на колонку другой таблицы
+        // условие на колонку другой таблицы
         game: {
           status: In([
             GameStatusEnum.PENDING_SECOND_PLAYER,
@@ -49,5 +51,12 @@ export class PairGameRepository {
       // * связь
       relations: { game: true },
     });
+  }
+
+  async savePlayerProgress(
+    entity: PlayerProgressOrmEntity,
+    manager: EntityManager,
+  ): Promise<PlayerProgressOrmEntity> {
+    return manager.getRepository(PlayerProgressOrmEntity).save(entity);
   }
 }

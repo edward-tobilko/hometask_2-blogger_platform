@@ -34,4 +34,11 @@ export class GameOrmEntity {
 
     return entity;
   }
+
+  updateStatusGame(): void {
+    if (this.status === GameStatusEnum.PENDING_SECOND_PLAYER) {
+      this.status = GameStatusEnum.ACTIVE;
+      this.startGameDate = new Date();
+    }
+  }
 }
