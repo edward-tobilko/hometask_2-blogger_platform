@@ -21,7 +21,7 @@ export class PairGameRepository {
       where: {
         status: GameStatusEnum.PENDING_SECOND_PLAYER,
       },
-      order: { pairCreatedDate: 'ASC' },
+      order: { pairCreatedDate: 'ASC' }, // самая старая ожидающая игра — тот, кто ждёт дольше всех, получает пару первым;
     });
   }
 
@@ -48,7 +48,7 @@ export class PairGameRepository {
         },
       },
 
-      // * связь
+      // * JOIN
       relations: { game: true },
     });
   }
