@@ -18,8 +18,14 @@ import { PairGameRepository } from './pair-game/infrastructure/repositories/pair
 import { ConnectToPairUseCase } from './pair-game/application/use-cases/connect-to-pair.use-case';
 import { GetMyCurrentGameHandler } from './pair-game/application/queries/get-my-current-game.query';
 import { PairGameQueryRepository } from './pair-game/infrastructure/repositories/pair-game-query.repo';
+import { GameQuestionOrmEntity } from './pair-game/infrastructure/schemas/game-question-orm.entity';
 
-const entities = [QuestionOrmEntity, GameOrmEntity, PlayerProgressOrmEntity];
+const entities = [
+  QuestionOrmEntity,
+  GameOrmEntity,
+  PlayerProgressOrmEntity,
+  GameQuestionOrmEntity,
+];
 
 const useCases = {
   questions: [
