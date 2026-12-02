@@ -16,12 +16,13 @@ export class PairGameRepository {
     private playerProgressRepo: Repository<PlayerProgressOrmEntity>,
   ) {}
 
-  async findPendingGame(): Promise<GameOrmEntity | null> {
-    return this.gameRepo.findOne({
+  async findPendingGame(manager: EntityManager): Promise<GameOrmEntity | null> {
+    return manager.getRepository(GameOrmEntity).findOne({
       where: {
         status: GameStatusEnum.PENDING_SECOND_PLAYER,
       },
       order: { pairCreatedDate: 'ASC' }, // самая старая ожидающая игра — тот, кто ждёт дольше всех, получает пару первым;
+      lock: { mode: 'pessimistic_write', onLocked: 'skip_locked' }, // FOR UPDATE SKIP LOCKED говорит базе: «если строка уже залочена кем-то, не жди, пропусти её и возьми следующую игру в статусе pending»;
     });
   }
 

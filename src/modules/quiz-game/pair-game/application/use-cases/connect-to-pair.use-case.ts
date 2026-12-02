@@ -35,36 +35,42 @@ export class ConnectToPairUseCase implements ICommandHandler<
       });
     }
 
-    // * 1. Ищу чужую ожидающую игру.
-    const pendingGame = await this.pairGameRepo.findPendingGame();
+    // * Одна транзакция (все или ничего) / одно чтение с гонкой / две записи:
+    const joinedGame = await this.dataSource.transaction(async (manager) => {
+      // * 1. Ищу чужую ожидающую игру.
+      const pendingGame = await this.pairGameRepo.findPendingGame(manager); // SELECT ... FOR UPDATE SKIP LOCKED — лочит G1;
 
-    // * 2. Если нашлась -> присоединяюсь и сразу выхожу.
-    if (pendingGame) {
-      // * 2.1 Меняю состояние игры (entity) в "Active" в памяти.
-      pendingGame.updateStatusGame();
+      // * 2. Если нашлась -> присоединяюсь и сразу выхожу.
+      if (pendingGame) {
+        // * 2.1 Меняю состояние игры (entity) в "Active" в памяти.
+        pendingGame.updateStatusGame();
 
-      // * 2.2 Одна транзакция, две записи:
-      await this.dataSource.transaction(async (manager) => {
+        // * 2.2 Сохраняю игру в бд.
         await this.pairGameRepo.saveGame(pendingGame, manager);
 
+        // * 2.3 Создаю фабрикой второго игрока.
         const secondPlayerProgressEntity =
           PlayerProgressOrmEntity.createPlayerProgress(pendingGame.id, userId);
 
+        // * 2.4 Сохраняю игрока в бд.
         await this.pairGameRepo.savePlayerProgress(
           secondPlayerProgressEntity,
           manager,
         );
-      });
 
-      // TODO: назначить 5 вопросов
+        // TODO: назначить 5 вопросов
 
-      // * 2.3 Ранний выход — до создания новой игры дело не доходит.
-      return {
-        id: pendingGame.id,
-      };
-    }
+        // * 2.5 Ранний выход — до создания новой игры дело не доходит.
+        return {
+          id: pendingGame.id,
+        };
+      }
+    });
 
-    // * 3. Если никто не ждет -> создаю свою игру в памяти.
+    // * 3. Сохранил и вернул результат, а если игра не нашлась, колбэк ничего не возвращает, joinedGame будет undefined, и код пойдёт создавать новую игру.
+    if (joinedGame) return joinedGame;
+
+    // * 4. Если никто не ждет -> создаю свою игру в памяти.
     const gameEntity = GameOrmEntity.createPairGame();
 
     await this.dataSource.transaction(async (manager) => {
