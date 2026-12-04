@@ -10,6 +10,9 @@ import { ConnectToPairCommand } from 'src/modules/quiz-game/pair-game/applicatio
 import { GameOrmEntity } from 'src/modules/quiz-game/pair-game/infrastructure/schemas/game-orm.entity';
 import { PlayerProgressOrmEntity } from 'src/modules/quiz-game/pair-game/infrastructure/schemas/player-progress-orm.entity';
 import { GameStatusEnum } from 'src/modules/quiz-game/pair-game/domain/game-status.enum';
+import { QUESTIONS_PER_GAME } from 'src/modules/quiz-game/pair-game/domain/constants';
+
+import { seedQuestions } from 'test/helpers/questions-seed.helper';
 
 describe('Pair game — concurrent connections (integration)', () => {
   let moduleRef: TestingModule;
@@ -33,8 +36,10 @@ describe('Pair game — concurrent connections (integration)', () => {
 
   beforeEach(async () => {
     await gamesRepo.query(
-      'TRUNCATE TABLE players_progress, quiz_games RESTART IDENTITY CASCADE',
+      'TRUNCATE TABLE game_questions, players_progress, quiz_games, quiz_questions RESTART IDENTITY CASCADE',
     );
+
+    await seedQuestions(moduleRef.get(DataSource), QUESTIONS_PER_GAME); // без опубликованных вопросов второй игрок не присоединится;
   });
 
   afterAll(async () => {
@@ -67,5 +72,16 @@ describe('Pair game — concurrent connections (integration)', () => {
 
     expect(rows.every((row) => Number(row.players) <= 2)).toBe(true);
     expect(await progressRepo.count()).toBe(10); // никто не потерялся;
+
+    // * каждая Active-игра получила ровно свои 5 вопросов, ни одна транзакция не потеряла вставку;
+    const activeGames = await gamesRepo.countBy({
+      status: GameStatusEnum.ACTIVE,
+    });
+
+    const [{ total }] = await gamesRepo.query<{ total: string }[]>(
+      `SELECT COUNT(*) AS total FROM game_questions`,
+    );
+
+    expect(Number(total)).toBe(activeGames * QUESTIONS_PER_GAME);
   });
 });

@@ -12,6 +12,9 @@ import { GameOrmEntity } from 'src/modules/quiz-game/pair-game/infrastructure/sc
 import { PlayerProgressOrmEntity } from 'src/modules/quiz-game/pair-game/infrastructure/schemas/player-progress-orm.entity';
 import { PairGameRepository } from 'src/modules/quiz-game/pair-game/infrastructure/repositories/pair-game.repo';
 import { GameStatusEnum } from 'src/modules/quiz-game/pair-game/domain/game-status.enum';
+import { QUESTIONS_PER_GAME } from 'src/modules/quiz-game/pair-game/domain/constants';
+
+import { seedQuestions } from 'test/helpers/questions-seed.helper';
 
 describe('Pair game — second player joins pending game (integration)', () => {
   let moduleRef: TestingModule;
@@ -37,8 +40,10 @@ describe('Pair game — second player joins pending game (integration)', () => {
 
   beforeEach(async () => {
     await gamesRepo.query(
-      'TRUNCATE TABLE players_progress, quiz_games RESTART IDENTITY CASCADE',
+      'TRUNCATE TABLE game_questions, players_progress, quiz_games, quiz_questions RESTART IDENTITY CASCADE',
     );
+
+    await seedQuestions(moduleRef.get(DataSource), QUESTIONS_PER_GAME); // без опубликованных вопросов второй игрок не присоединится;
   });
 
   afterEach(() => {
