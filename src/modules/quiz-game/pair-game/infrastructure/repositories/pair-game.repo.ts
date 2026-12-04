@@ -5,13 +5,13 @@ import { EntityManager, In, Repository } from 'typeorm';
 import { GameOrmEntity } from '../schemas/game-orm.entity';
 import { PlayerProgressOrmEntity } from '../schemas/player-progress-orm.entity';
 import { GameStatusEnum } from '../../domain/game-status.enum';
+import { QuestionOrmEntity } from 'src/modules/quiz-game/questions/infrastructure/schemas/question-orm.entity';
+import { GameQuestionOrmEntity } from '../schemas/game-question-orm.entity';
+import { QUESTIONS_PER_GAME } from '../../domain/constants';
 
 @Injectable()
 export class PairGameRepository {
   constructor(
-    @InjectRepository(GameOrmEntity)
-    private gameRepo: Repository<GameOrmEntity>,
-
     @InjectRepository(PlayerProgressOrmEntity)
     private playerProgressRepo: Repository<PlayerProgressOrmEntity>,
   ) {}
@@ -24,13 +24,6 @@ export class PairGameRepository {
       order: { pairCreatedDate: 'ASC' }, // самая старая ожидающая игра — тот, кто ждёт дольше всех, получает пару первым;
       lock: { mode: 'pessimistic_write', onLocked: 'skip_locked' }, // FOR UPDATE SKIP LOCKED говорит базе: «если строка уже залочена кем-то, не жди, пропусти её и возьми следующую игру в статусе pending»;
     });
-  }
-
-  async saveGame(
-    entity: GameOrmEntity,
-    manager: EntityManager,
-  ): Promise<GameOrmEntity> {
-    return manager.getRepository(GameOrmEntity).save(entity);
   }
 
   async findUnfinishedGameProgressByUserId(
@@ -54,10 +47,36 @@ export class PairGameRepository {
     });
   }
 
+  async findRandomPublishedQuestions(
+    manager: EntityManager,
+  ): Promise<QuestionOrmEntity[]> {
+    return manager
+      .getRepository(QuestionOrmEntity)
+      .createQueryBuilder('qq') // билдер создан только из-за того, что в нативных методах TypeORM (.find()) нету ф-и random();
+      .where('qq.published = :published', { published: true }) // метку :published придумываем мы (можно назвать как хотим: :isPublished, { isPublished: true } / :x, { x: true }), обычно называют так же, как поле;
+      .orderBy('RANDOM()')
+      .limit(QUESTIONS_PER_GAME)
+      .getMany();
+  }
+
+  async saveGame(
+    entity: GameOrmEntity,
+    manager: EntityManager,
+  ): Promise<GameOrmEntity> {
+    return manager.getRepository(GameOrmEntity).save(entity);
+  }
+
   async savePlayerProgress(
     entity: PlayerProgressOrmEntity,
     manager: EntityManager,
   ): Promise<PlayerProgressOrmEntity> {
     return manager.getRepository(PlayerProgressOrmEntity).save(entity);
+  }
+
+  async saveGameQuestions(
+    mappedQuestions: GameQuestionOrmEntity[],
+    manager: EntityManager,
+  ): Promise<GameQuestionOrmEntity[]> {
+    return manager.getRepository(GameQuestionOrmEntity).save(mappedQuestions);
   }
 }

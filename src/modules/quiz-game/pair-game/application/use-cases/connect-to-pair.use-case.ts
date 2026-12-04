@@ -6,6 +6,8 @@ import { GameOrmEntity } from '../../infrastructure/schemas/game-orm.entity';
 import { PlayerProgressOrmEntity } from '../../infrastructure/schemas/player-progress-orm.entity';
 import { DomainException } from 'src/core/exceptions/domain.exception';
 import { DomainExceptionCode } from 'src/core/exceptions/domain.exception-codes';
+import { GameQuestionOrmEntity } from '../../infrastructure/schemas/game-question-orm.entity';
+import { QUESTIONS_PER_GAME } from '../../domain/constants';
 
 export class ConnectToPairCommand extends Command<{ id: string }> {
   constructor(public userId: string) {
@@ -35,7 +37,7 @@ export class ConnectToPairUseCase implements ICommandHandler<
       });
     }
 
-    // * Одна транзакция (все или ничего) / одно чтение с гонкой / две записи:
+    // * Одна транзакция (все или ничего) / одно чтение с гонкой / три записи (игра, прогресс, вопросы):
     const joinedGame = await this.dataSource.transaction(async (manager) => {
       // * 1. Ищу чужую ожидающую игру.
       const pendingGame = await this.pairGameRepo.findPendingGame(manager); // SELECT ... FOR UPDATE SKIP LOCKED — лочит G1;
@@ -58,9 +60,27 @@ export class ConnectToPairUseCase implements ICommandHandler<
           manager,
         );
 
-        // TODO: назначить 5 вопросов
+        // * 2.5 Назначаю 5 случайных вопросов.
+        const questionsInstance =
+          await this.pairGameRepo.findRandomPublishedQuestions(manager);
 
-        // * 2.5 Ранний выход — до создания новой игры дело не доходит.
+        if (questionsInstance.length < QUESTIONS_PER_GAME)
+          throw new DomainException({
+            code: DomainExceptionCode.InternalServerError,
+            message: 'Not enough published questions to start a game',
+          });
+
+        const mappedQuestions = questionsInstance.map((question, index) =>
+          GameQuestionOrmEntity.createGameQuestion(
+            pendingGame.id,
+            question.id,
+            index + 1,
+          ),
+        );
+
+        await this.pairGameRepo.saveGameQuestions(mappedQuestions, manager);
+
+        // * 2.6 Ранний выход — до создания новой игры дело не доходит.
         return {
           id: pendingGame.id,
         };

@@ -42,4 +42,18 @@ export class GameQuestionOrmEntity {
     foreignKeyConstraintName: 'FK_game_questions_question_id',
   })
   question!: QuestionOrmEntity;
+
+  static createGameQuestion(
+    gameId: string,
+    questionId: string,
+    position: number,
+  ): GameQuestionOrmEntity {
+    const entity = new GameQuestionOrmEntity();
+
+    entity.gameId = gameId;
+    entity.questionId = questionId;
+    entity.position = position;
+
+    return entity;
+  }
 }
