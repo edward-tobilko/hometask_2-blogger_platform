@@ -25,6 +25,14 @@ export class PlayerProgressOrmEntity {
   @Column({ type: 'int', default: 0 })
   score!: number;
 
+  @Column({
+    name: 'created_at',
+    type: 'timestamptz',
+    default: () => 'clock_timestamp()', // real insert time, not transaction start like now() — keeps first/second player order correct;
+  })
+  createdAt!: Date;
+
+  // * JOINS
   @ManyToOne(() => GameOrmEntity, { onDelete: 'CASCADE' })
   @JoinColumn({
     name: 'game_id',
