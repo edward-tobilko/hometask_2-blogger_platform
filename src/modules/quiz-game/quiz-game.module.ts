@@ -19,6 +19,7 @@ import { ConnectToPairUseCase } from './pair-game/application/use-cases/connect-
 import { GetMyCurrentGameHandler } from './pair-game/application/queries/get-my-current-game.query';
 import { PairGameQueryRepository } from './pair-game/infrastructure/repositories/pair-game-query.repo';
 import { GameQuestionOrmEntity } from './pair-game/infrastructure/schemas/game-question-orm.entity';
+import { UserAccountsModule } from '../user-accounts/user-accounts.module';
 
 const entities = [
   QuestionOrmEntity,
@@ -51,7 +52,7 @@ const repositories = {
 };
 
 @Module({
-  imports: [TypeOrmModule.forFeature([...entities])],
+  imports: [TypeOrmModule.forFeature([...entities]), UserAccountsModule],
 
   controllers: [SaQuestionsController, PairGameController],
 

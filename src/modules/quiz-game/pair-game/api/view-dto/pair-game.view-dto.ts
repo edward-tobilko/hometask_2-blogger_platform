@@ -1,21 +1,50 @@
 import { GameStatusEnum } from '../../domain/game-status.enum';
-import { GameOrmEntity } from '../../infrastructure/schemas/game-orm.entity';
+import { MyCurrentGameReadModel } from '../../infrastructure/repositories/pair-game-query.repo';
+import { GamePlayerProgressViewModel } from './game-player-progress.view-dto';
+import { GameQuestionViewModel } from './game-question.view-dto';
 
 export class PairGameViewModel {
   id!: string;
+  firstPlayerProgress!: GamePlayerProgressViewModel;
+  secondPlayerProgress!: GamePlayerProgressViewModel | null;
+  questions!: GameQuestionViewModel[];
   status!: GameStatusEnum;
   pairCreatedDate!: string;
   startGameDate!: string | null;
   finishGameDate!: string | null;
 
-  static mapToView(entity: GameOrmEntity): PairGameViewModel {
+  static mapToView(
+    game: MyCurrentGameReadModel,
+    logins: Map<string, string>,
+  ): PairGameViewModel {
     const dto = new PairGameViewModel();
 
-    dto.id = entity.id;
-    dto.status = entity.status;
-    dto.pairCreatedDate = entity.pairCreatedDate.toISOString();
-    dto.startGameDate = entity.startGameDate?.toISOString() ?? null;
-    dto.finishGameDate = entity.finishGameDate?.toISOString() ?? null;
+    const [firstPlayer, secondPlayer] = game.players; // 1-й и 2-й игроки;
+
+    dto.id = game.id;
+    dto.firstPlayerProgress = {
+      answers: [],
+      player: {
+        id: firstPlayer.userId,
+        login: logins.get(firstPlayer.userId) ?? '', // get может не найти ключ (string | undefined) -> добавляем ?? '';
+      },
+      score: firstPlayer.score,
+    };
+    dto.secondPlayerProgress = secondPlayer
+      ? {
+          answers: [],
+          player: {
+            id: secondPlayer.userId,
+            login: logins.get(secondPlayer.userId) ?? '',
+          },
+          score: secondPlayer.score,
+        }
+      : null;
+    dto.questions = [];
+    dto.status = game.status;
+    dto.pairCreatedDate = game.pairCreatedDate;
+    dto.startGameDate = game.startGameDate;
+    dto.finishGameDate = game.finishGameDate;
 
     return dto;
   }
