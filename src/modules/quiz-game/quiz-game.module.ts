@@ -20,6 +20,7 @@ import { GetMyCurrentGameHandler } from './pair-game/application/queries/get-my-
 import { PairGameQueryRepository } from './pair-game/infrastructure/repositories/pair-game-query.repo';
 import { GameQuestionOrmEntity } from './pair-game/infrastructure/schemas/game-question-orm.entity';
 import { UserAccountsModule } from '../user-accounts/user-accounts.module';
+import { GetPairGameByIdHandler } from './pair-game/application/queries/get-pair-game-by-id.query';
 
 const entities = [
   QuestionOrmEntity,
@@ -42,7 +43,7 @@ const useCases = {
 const handlers = {
   questions: [GetQuestionByIdHandler, GetAllQuestionsHandler],
 
-  pairGames: [GetMyCurrentGameHandler],
+  pairGames: [GetMyCurrentGameHandler, GetPairGameByIdHandler],
 };
 
 const repositories = {

@@ -39,6 +39,8 @@ export class PairGameQueryRepository {
     private readonly gameQuestionRepo: Repository<GameQuestionOrmEntity>,
   ) {}
 
+  private async buildGameReadModel() {} // TODO: Refactoring between findMyCurrentUnfinishedGame and findPairGameById methods.
+
   async findMyCurrentUnfinishedGame(
     userId: string,
   ): Promise<MyCurrentGameReadModel | null> {
@@ -83,6 +85,38 @@ export class PairGameQueryRepository {
       pairCreatedDate: pairGameRaw.pg_pair_created_date.toISOString(),
       startGameDate: pairGameRaw.pg_start_game_date?.toISOString() ?? null,
       finishGameDate: pairGameRaw.pg_finish_game_date?.toISOString() ?? null,
+      players: playerProgress,
+      questions: gameQuestions.map((question) => ({
+        id: question.question.id,
+        body: question.question.body,
+      })),
+    };
+  }
+
+  async findPairGameById(id: string): Promise<MyCurrentGameReadModel | null> {
+    const pairGameInstance = await this.gameQueryRepo.findOneBy({ id });
+
+    if (!pairGameInstance) return null;
+
+    const playerProgress = await this.playerProgressRepo.find({
+      where: { gameId: pairGameInstance.id },
+      order: { createdAt: 'ASC' },
+      select: { userId: true, score: true },
+    });
+
+    const gameQuestions = await this.gameQuestionRepo.find({
+      where: { gameId: pairGameInstance.id },
+      relations: { question: true },
+      select: { question: { id: true, body: true } },
+      order: { position: 'ASC' },
+    });
+
+    return {
+      id: pairGameInstance.id,
+      status: pairGameInstance.status,
+      pairCreatedDate: pairGameInstance.pairCreatedDate.toISOString(),
+      startGameDate: pairGameInstance.startGameDate?.toISOString() ?? null,
+      finishGameDate: pairGameInstance.finishGameDate?.toISOString() ?? null,
       players: playerProgress,
       questions: gameQuestions.map((question) => ({
         id: question.question.id,
