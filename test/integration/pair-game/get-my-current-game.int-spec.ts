@@ -54,6 +54,17 @@ describe('Pair game — my current game (integration)', () => {
   const setGameStatus = (id: string, status: GameStatusEnum) =>
     gamesRepo.update({ id }, { status });
 
+  // * Вопросы игры из БД в порядке position.
+  const findGameQuestionIds = async (gameId: string): Promise<string[]> => {
+    const rows = await moduleRef
+      .get(DataSource)
+      .query<
+        { question_id: string }[]
+      >('SELECT question_id FROM game_questions WHERE game_id = $1 ORDER BY position', [gameId]);
+
+    return rows.map((row) => row.question_id);
+  };
+
   it('returns pending game view right after connection', async () => {
     const userId = await seedUser(moduleRef.get(DataSource), 'first');
     const { id } = await connect(userId);
@@ -68,7 +79,7 @@ describe('Pair game — my current game (integration)', () => {
         score: 0,
       },
       secondPlayerProgress: null, // второго игрока ещё нет;
-      questions: [], // TODO: по контракту у Pending — null (следующий подшаг: questions);
+      questions: null, // вопросы назначаются только при подключении второго игрока;
       status: GameStatusEnum.PENDING_SECOND_PLAYER,
       pairCreatedDate: expect.stringMatching(/Z$/),
       startGameDate: null,
@@ -137,6 +148,59 @@ describe('Pair game — my current game (integration)', () => {
       id: userId,
       login: 'gone',
     });
+  });
+
+  it('returns 5 assigned questions as { id, body } in position order for active game', async () => {
+    const dataSource = moduleRef.get(DataSource);
+
+    const creatorId = await seedUser(dataSource, 'creator');
+    const joinerId = await seedUser(dataSource, 'joiner');
+
+    const { id } = await connect(creatorId);
+
+    await connect(joinerId);
+
+    const view = await getMyCurrent(creatorId);
+
+    expect(view.questions).toHaveLength(QUESTIONS_PER_GAME);
+    expect(view.questions?.map((q: { id: string }) => q.id)).toEqual(
+      await findGameQuestionIds(id),
+    );
+
+    for (const question of view.questions ?? []) {
+      expect(question).toEqual({
+        id: expect.any(String),
+        body: expect.stringMatching(/^Question \d+$/),
+      }); // только id + body — без correctAnswers (иначе утечка ответов игроку);
+    }
+  });
+
+  it('returns only questions of own game when several games are active', async () => {
+    const dataSource = moduleRef.get(DataSource);
+
+    await seedQuestions(dataSource, QUESTIONS_PER_GAME); // 10 опубликованных — у игр могут быть разные наборы;
+
+    const [a1, a2, b1, b2] = await Promise.all(
+      ['a1', 'a2', 'b1', 'b2'].map((login) => seedUser(dataSource, login)),
+    );
+
+    const { id: gameA } = await connect(a1);
+
+    await connect(a2);
+
+    const { id: gameB } = await connect(b1);
+
+    await connect(b2);
+
+    const viewA = await getMyCurrent(a1);
+    const viewB = await getMyCurrent(b1);
+
+    expect(viewA.questions?.map((q: { id: string }) => q.id)).toEqual(
+      await findGameQuestionIds(gameA),
+    );
+    expect(viewB.questions?.map((q: { id: string }) => q.id)).toEqual(
+      await findGameQuestionIds(gameB),
+    );
   });
 
   it('throws NotFound (404) when user has no game at all', async () => {
