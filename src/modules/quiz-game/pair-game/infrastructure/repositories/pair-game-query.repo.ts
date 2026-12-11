@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { GameOrmEntity } from '../schemas/game-orm.entity';
 import { GameStatusEnum } from '../../domain/game-status.enum';
 import { PlayerProgressOrmEntity } from '../schemas/player-progress-orm.entity';
+import { GameQuestionOrmEntity } from '../schemas/game-question-orm.entity';
 
 interface PairGameRaw {
   pg_id: string;
@@ -22,6 +23,7 @@ export interface MyCurrentGameReadModel {
   startGameDate: string | null;
   finishGameDate: string | null;
   players: { userId: string; score: number }[];
+  questions: { id: string; body: string }[];
 }
 
 @Injectable()
@@ -32,6 +34,9 @@ export class PairGameQueryRepository {
 
     @InjectRepository(PlayerProgressOrmEntity)
     private readonly playerProgressRepo: Repository<PlayerProgressOrmEntity>,
+
+    @InjectRepository(GameQuestionOrmEntity)
+    private readonly gameQuestionRepo: Repository<GameQuestionOrmEntity>,
   ) {}
 
   async findMyCurrentUnfinishedGame(
@@ -65,6 +70,13 @@ export class PairGameQueryRepository {
       select: { userId: true, score: true },
     });
 
+    const gameQuestions = await this.gameQuestionRepo.find({
+      where: { gameId: pairGameRaw.pg_id },
+      relations: { question: true },
+      select: { question: { id: true, body: true } },
+      order: { position: 'ASC' },
+    });
+
     return {
       id: pairGameRaw.pg_id,
       status: pairGameRaw.pg_status,
@@ -72,6 +84,10 @@ export class PairGameQueryRepository {
       startGameDate: pairGameRaw.pg_start_game_date?.toISOString() ?? null,
       finishGameDate: pairGameRaw.pg_finish_game_date?.toISOString() ?? null,
       players: playerProgress,
+      questions: gameQuestions.map((question) => ({
+        id: question.question.id,
+        body: question.question.body,
+      })),
     };
   }
 }

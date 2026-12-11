@@ -7,7 +7,7 @@ export class PairGameViewModel {
   id!: string;
   firstPlayerProgress!: GamePlayerProgressViewModel;
   secondPlayerProgress!: GamePlayerProgressViewModel | null;
-  questions!: GameQuestionViewModel[];
+  questions!: GameQuestionViewModel[] | null;
   status!: GameStatusEnum;
   pairCreatedDate!: string;
   startGameDate!: string | null;
@@ -40,7 +40,10 @@ export class PairGameViewModel {
           score: secondPlayer.score,
         }
       : null;
-    dto.questions = [];
+    dto.questions =
+      game.status === GameStatusEnum.PENDING_SECOND_PLAYER
+        ? null
+        : game.questions;
     dto.status = game.status;
     dto.pairCreatedDate = game.pairCreatedDate;
     dto.startGameDate = game.startGameDate;
