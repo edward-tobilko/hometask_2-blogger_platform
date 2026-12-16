@@ -1,5 +1,5 @@
+import { PairGameReadModel } from '../../application/queries/dto/pair-game.read-model';
 import { GameStatusEnum } from '../../domain/game-status.enum';
-import { MyCurrentGameReadModel } from '../../infrastructure/repositories/pair-game-query.repo';
 import { GamePlayerProgressViewModel } from './game-player-progress.view-dto';
 import { GameQuestionViewModel } from './game-question.view-dto';
 
@@ -14,7 +14,7 @@ export class PairGameViewModel {
   finishGameDate!: string | null;
 
   static mapToView(
-    game: MyCurrentGameReadModel,
+    game: PairGameReadModel,
     logins: Map<string, string>,
   ): PairGameViewModel {
     const dto = new PairGameViewModel();

@@ -6,17 +6,7 @@ import { GameOrmEntity } from '../schemas/game-orm.entity';
 import { GameStatusEnum } from '../../domain/game-status.enum';
 import { PlayerProgressOrmEntity } from '../schemas/player-progress-orm.entity';
 import { GameQuestionOrmEntity } from '../schemas/game-question-orm.entity';
-
-// * Промежуточный тип для хендлера.
-export interface PairGameReadModel {
-  id: string;
-  status: GameStatusEnum;
-  pairCreatedDate: string;
-  startGameDate: string | null;
-  finishGameDate: string | null;
-  players: { userId: string; score: number }[];
-  questions: { id: string; body: string }[];
-}
+import { PairGameReadModel } from '../../application/queries/dto/pair-game.read-model';
 
 @Injectable()
 export class PairGameQueryRepository {
