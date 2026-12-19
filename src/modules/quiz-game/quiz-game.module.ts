@@ -21,12 +21,14 @@ import { PairGameQueryRepository } from './pair-game/infrastructure/repositories
 import { GameQuestionOrmEntity } from './pair-game/infrastructure/schemas/game-question-orm.entity';
 import { UserAccountsModule } from '../user-accounts/user-accounts.module';
 import { GetPairGameByIdHandler } from './pair-game/application/queries/get-pair-game-by-id.query';
+import { AnswerOrmEntity } from './pair-game/infrastructure/schemas/answer-orm.entity';
 
 const entities = [
   QuestionOrmEntity,
   GameOrmEntity,
   PlayerProgressOrmEntity,
   GameQuestionOrmEntity,
+  AnswerOrmEntity,
 ];
 
 const useCases = {
