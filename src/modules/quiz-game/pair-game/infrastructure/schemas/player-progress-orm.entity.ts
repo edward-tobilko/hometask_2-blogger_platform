@@ -3,12 +3,14 @@ import {
   Entity,
   JoinColumn,
   ManyToOne,
+  OneToMany,
   PrimaryGeneratedColumn,
   Unique,
 } from 'typeorm';
 
 import { GameOrmEntity } from './game-orm.entity';
 import { AnswerStatuses } from 'src/core/enums/answer-status.enum';
+import { AnswerOrmEntity } from './answer-orm.entity';
 
 // * Таблица для чтения ручек ".../:id" and ".../my-current".
 @Unique('UQ_players_progress_game_id_user_id', ['gameId', 'userId']) // one progress per user per game — user can't take both seats of a pair;
@@ -40,6 +42,9 @@ export class PlayerProgressOrmEntity {
     foreignKeyConstraintName: 'FK_players_progress_game_id',
   })
   game!: GameOrmEntity;
+
+  @OneToMany(() => AnswerOrmEntity, (answer) => answer.playerProgress)
+  answers!: AnswerOrmEntity[];
 
   static createPlayerProgress(
     gameId: string,

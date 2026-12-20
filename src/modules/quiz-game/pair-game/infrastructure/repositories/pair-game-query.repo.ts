@@ -24,10 +24,15 @@ export class PairGameQueryRepository {
   private async buildGameReadModel(
     game: GameOrmEntity,
   ): Promise<PairGameReadModel> {
+    // * Запрашиваем игроков игры, у каждого внутри список его ответов, а у каждого ответа — карточку вопроса.
     const playerProgress = await this.playerProgressRepo.find({
-      where: { gameId: game.id },
-      order: { createdAt: 'ASC' },
-      select: { userId: true, score: true },
+      where: { gameId: game.id }, // только игроки текущей игры;
+      order: {
+        createdAt: 'ASC', // сначала первый игрок, потом второй;
+        answers: { gameQuestion: { position: 'ASC' } }, // ответы внутри игрока — по номеру вопроса 1, 2, 3, 4, 5;
+      },
+      select: { userId: true, score: true, answers: true }, // из игрока возьми только userId и score + ответы целиком;
+      relations: { answers: { gameQuestion: true } }, // 2 LEFT JOIN (AnswerOrmEntity and GameQuestionOrmEntity);
     });
 
     const gameQuestions = await this.gameQuestionRepo.find({
@@ -43,7 +48,15 @@ export class PairGameQueryRepository {
       pairCreatedDate: game.pairCreatedDate.toISOString(),
       startGameDate: game.startGameDate?.toISOString() ?? null,
       finishGameDate: game.finishGameDate?.toISOString() ?? null,
-      players: playerProgress,
+      players: playerProgress.map((pp) => ({
+        userId: pp.userId,
+        score: pp.score,
+        answers: pp.answers.map((answer) => ({
+          questionId: answer.gameQuestion.questionId,
+          answerStatus: answer.answerStatus,
+          addedAt: answer.addedAt.toISOString(),
+        })),
+      })),
       questions: gameQuestions.map((question) => ({
         id: question.question.id,
         body: question.question.body,

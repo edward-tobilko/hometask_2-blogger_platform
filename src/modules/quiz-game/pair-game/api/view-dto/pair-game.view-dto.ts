@@ -23,7 +23,7 @@ export class PairGameViewModel {
 
     dto.id = game.id;
     dto.firstPlayerProgress = {
-      answers: [],
+      answers: firstPlayer.answers,
       player: {
         id: firstPlayer.userId,
         login: logins.get(firstPlayer.userId) ?? '', // get может не найти ключ (string | undefined) -> добавляем ?? '';
@@ -32,7 +32,7 @@ export class PairGameViewModel {
     };
     dto.secondPlayerProgress = secondPlayer
       ? {
-          answers: [],
+          answers: secondPlayer.answers,
           player: {
             id: secondPlayer.userId,
             login: logins.get(secondPlayer.userId) ?? '',
