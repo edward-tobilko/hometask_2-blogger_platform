@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -16,6 +17,9 @@ import { PairGameViewModel } from '../view-dto/pair-game.view-dto';
 import { GetMyCurrentGameQuery } from '../../application/queries/get-my-current-game.query';
 import { UuidValidationPipe } from 'src/core/pipes/uuid-validation.pipe';
 import { GetPairGameByIdQuery } from '../../application/queries/get-pair-game-by-id.query';
+import { AnswerInputDto } from '../input-dto/answer.input-dto';
+import { CreateAnswerCommand } from '../../application/use-cases/create-answer.use-case';
+import { AnswerViewModel } from '../view-dto/answer.view-dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller(API_ROUTES.pairQuizGame)
@@ -57,5 +61,23 @@ export class PairGameController {
     const query = new GetMyCurrentGameQuery(currentUser.id);
 
     return this.queryBus.execute(query);
+  }
+
+  // * Send answer for next not answered questions in active pair.
+  @HttpCode(200)
+  @Post('/my-current/answers')
+  async myCurrentAnswers(
+    @Body() dto: AnswerInputDto,
+    @CurrentUserFromRequest() user: { id: string },
+  ): Promise<AnswerViewModel> {
+    const result = await this.commandBus.execute(
+      new CreateAnswerCommand(dto, user.id),
+    );
+
+    return {
+      questionId: result.questionId,
+      answerStatus: result.answerStatus,
+      addedAt: result.addedAt.toISOString(),
+    };
   }
 }

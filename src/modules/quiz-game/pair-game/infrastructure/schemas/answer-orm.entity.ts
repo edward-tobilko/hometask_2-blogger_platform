@@ -45,4 +45,19 @@ export class AnswerOrmEntity {
     foreignKeyConstraintName: 'FK_answers_player_progress_id',
   })
   playerProgress!: PlayerProgressOrmEntity;
+
+  static createAnswer(
+    gameQuestionId: string,
+    playerProgressId: string,
+    answerStatus: AnswerStatuses,
+  ): AnswerOrmEntity {
+    const entity = new AnswerOrmEntity();
+
+    entity.gameQuestionId = gameQuestionId;
+    entity.playerProgressId = playerProgressId;
+    entity.answerStatus = answerStatus;
+    entity.addedAt = new Date();
+
+    return entity;
+  }
 }

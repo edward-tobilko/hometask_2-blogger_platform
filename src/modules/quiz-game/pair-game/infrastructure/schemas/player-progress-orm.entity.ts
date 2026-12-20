@@ -8,6 +8,7 @@ import {
 } from 'typeorm';
 
 import { GameOrmEntity } from './game-orm.entity';
+import { AnswerStatuses } from 'src/core/enums/answer-status.enum';
 
 // * Таблица для чтения ручек ".../:id" and ".../my-current".
 @Unique('UQ_players_progress_game_id_user_id', ['gameId', 'userId']) // one progress per user per game — user can't take both seats of a pair;
@@ -51,5 +52,11 @@ export class PlayerProgressOrmEntity {
     entity.score = 0;
 
     return entity;
+  }
+
+  addScore(status: AnswerStatuses) {
+    if (status === AnswerStatuses.Correct) {
+      this.score += 1;
+    }
   }
 }

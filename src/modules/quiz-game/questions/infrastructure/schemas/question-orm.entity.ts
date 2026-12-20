@@ -12,6 +12,7 @@ import {
   Extension,
 } from 'src/core/exceptions/domain.exception';
 import { DomainExceptionCode } from 'src/core/exceptions/domain.exception-codes';
+import { AnswerStatuses } from 'src/core/enums/answer-status.enum';
 
 @Entity('quiz_questions')
 export class QuestionOrmEntity {
@@ -82,6 +83,20 @@ export class QuestionOrmEntity {
     this.published = publish;
 
     this.updatedAt = new Date();
+  }
+
+  checkAnswer(answer: string): AnswerStatuses {
+    const normalizedAnswer = answer.trim().toLowerCase();
+
+    if (
+      this.correctAnswers.some(
+        (correct) => correct.trim().toLowerCase() === normalizedAnswer,
+      )
+    ) {
+      return AnswerStatuses.Correct;
+    } else {
+      return AnswerStatuses.Incorrect;
+    }
   }
 }
 

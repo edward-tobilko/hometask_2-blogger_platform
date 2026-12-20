@@ -8,6 +8,7 @@ import { GameStatusEnum } from '../../domain/game-status.enum';
 import { QuestionOrmEntity } from 'src/modules/quiz-game/questions/infrastructure/schemas/question-orm.entity';
 import { GameQuestionOrmEntity } from '../schemas/game-question-orm.entity';
 import { QUESTIONS_PER_GAME } from '../../domain/constants';
+import { AnswerOrmEntity } from '../schemas/answer-orm.entity';
 
 @Injectable()
 export class PairGameRepository {
@@ -23,6 +24,17 @@ export class PairGameRepository {
       },
       order: { pairCreatedDate: 'ASC' }, // самая старая ожидающая игра — тот, кто ждёт дольше всех, получает пару первым;
       lock: { mode: 'pessimistic_write', onLocked: 'skip_locked' }, // FOR UPDATE SKIP LOCKED говорит базе: «если строка уже залочена кем-то, не жди, пропусти её и возьми следующую игру в статусе pending»;
+    });
+  }
+
+  async findNextQuestion(
+    manager: EntityManager,
+    countQuestions: number,
+    gameId: string,
+  ): Promise<GameQuestionOrmEntity | null> {
+    return manager.getRepository(GameQuestionOrmEntity).findOne({
+      relations: { question: true },
+      where: { gameId, position: countQuestions + 1 },
     });
   }
 
@@ -44,6 +56,24 @@ export class PairGameRepository {
 
       // * JOIN
       relations: { game: true },
+    });
+  }
+
+  async findPlayerProgressInActiveGameByUserId(
+    manager: EntityManager,
+    userId: string,
+  ): Promise<PlayerProgressOrmEntity | null> {
+    return manager.getRepository(PlayerProgressOrmEntity).findOne({
+      where: {
+        userId,
+
+        game: {
+          status: GameStatusEnum.ACTIVE,
+        },
+      },
+
+      relations: { game: true },
+      lock: { mode: 'pessimistic_write' },
     });
   }
 
@@ -78,5 +108,21 @@ export class PairGameRepository {
     manager: EntityManager,
   ): Promise<GameQuestionOrmEntity[]> {
     return manager.getRepository(GameQuestionOrmEntity).save(mappedQuestions);
+  }
+
+  async countAnswersQuestions(
+    manager: EntityManager,
+    playerProgressId: string,
+  ): Promise<number> {
+    return manager
+      .getRepository(AnswerOrmEntity)
+      .count({ where: { playerProgressId } });
+  }
+
+  async saveAnswer(
+    manager: EntityManager,
+    entity: AnswerOrmEntity,
+  ): Promise<AnswerOrmEntity> {
+    return manager.getRepository(AnswerOrmEntity).save(entity);
   }
 }

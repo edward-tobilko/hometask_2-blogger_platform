@@ -22,6 +22,7 @@ import { GameQuestionOrmEntity } from './pair-game/infrastructure/schemas/game-q
 import { UserAccountsModule } from '../user-accounts/user-accounts.module';
 import { GetPairGameByIdHandler } from './pair-game/application/queries/get-pair-game-by-id.query';
 import { AnswerOrmEntity } from './pair-game/infrastructure/schemas/answer-orm.entity';
+import { CreateAnswerUseCase } from './pair-game/application/use-cases/create-answer.use-case';
 
 const entities = [
   QuestionOrmEntity,
@@ -39,7 +40,7 @@ const useCases = {
     PublishQuestionUseCase,
   ],
 
-  pairGames: [ConnectToPairUseCase],
+  pairGames: [ConnectToPairUseCase, CreateAnswerUseCase],
 };
 
 const handlers = {
