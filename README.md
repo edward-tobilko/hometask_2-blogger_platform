@@ -1,6 +1,6 @@
 # Blogger Platform API
 
-A production-ready REST API for a blogging platform featuring full user account management, JWT authentication, blogs, posts, comments and security devices. Built with **NestJS**, **TypeScript**, **PostgreSQL** and **TypeORM**, following **Domain-Driven Design** principles.
+A production-ready REST API for a blogging platform featuring full user account management, JWT authentication, blogs, posts, comments, security devices and a real-time **Quiz pair game** (two players, concurrency-safe). Built with **NestJS**, **TypeScript**, **PostgreSQL** and **TypeORM**, following **Domain-Driven Design** principles.
 
 **Live Demo:** https://hometask-2-blogger-platform.fly.dev/api
 
@@ -11,7 +11,7 @@ A production-ready REST API for a blogging platform featuring full user account 
 | Layer          | Technology                                 |
 | -------------- | ------------------------------------------ |
 | Framework      | NestJS 11, Express 5                       |
-| Language       | TypeScript 5.7                             |
+| Language       | TypeScript 5.9                             |
 | Database       | PostgreSQL + TypeORM (all modules)         |
 | Schema         | TypeORM migrations (`synchronize` is off)  |
 | Indexing       | B-tree (composite, partial), GIN `pg_trgm` |
@@ -19,7 +19,8 @@ A production-ready REST API for a blogging platform featuring full user account 
 | Validation     | class-validator, class-transformer         |
 | API Docs       | Swagger / OpenAPI (@nestjs/swagger)        |
 | Email          | Nodemailer                                 |
-| Testing        | Jest, Supertest                            |
+| Concurrency    | Transactions, `FOR UPDATE`, `SKIP LOCKED`  |
+| Testing        | Jest (unit, integration, e2e), Supertest   |
 | Deployment     | Fly.io, Docker, Neon (PostgreSQL cloud)    |
 
 ---
@@ -47,6 +48,7 @@ There is no separate `domain/entities/` layer: the ORM entity (`*-orm.entity.ts`
 
 - **`bloggers-platform/`** — blogs, posts, comments, likes, subscriptions (PostgreSQL/TypeORM)
 - **`user-accounts/`** — users, auth, security-devices, guards (PostgreSQL/TypeORM)
+- **`quiz-game/`** — admin question bank (`questions/`) and the two-player pair game (`pair-game/`)
 - **`integrations/`** — Telegram notifications
 - **`core/`** — shared decorators, exceptions, pipes, constants, DTOs, enums and utils
 - **`config/`** — TypeORM module, Config module, Throttler module
@@ -63,6 +65,7 @@ There is no separate `domain/entities/` layer: the ORM entity (`*-orm.entity.ts`
 - **Measured indexes:** every index serves a concrete API query and is backed by a seed script with an `EXPLAIN ANALYZE` benchmark (see [Database Indexes](#database-indexes))
 - **Data integrity in the database:** foreign keys with `ON DELETE CASCADE` instead of application-side cleanup; no denormalized copies that can drift (see [Data Integrity & Concurrency](#data-integrity--concurrency))
 - **Concurrency-safe counters:** like status updates run in a transaction with a row lock (`SELECT ... FOR UPDATE`), so parallel requests cannot double-count
+- **Concurrency-safe game:** pairing uses `FOR UPDATE SKIP LOCKED`, answers lock the player's progress row; race and deadlock scenarios are covered by integration tests (see [Quiz Pair Game](#quiz-pair-game))
 - **Safe `LIKE` search:** user input in `searchNameTerm` / `searchLoginTerm` / `searchEmailTerm` is passed through `escapeLike()`, so `%` and `_` are matched literally
 
 ---
@@ -148,6 +151,25 @@ Base URL: `/api`
 | `GET`    | `/security/devices`           | Cookie (refreshToken) | List all active sessions              |
 | `DELETE` | `/security/devices`           | Cookie (refreshToken) | Terminate all sessions except current |
 | `DELETE` | `/security/devices/:deviceId` | Cookie (refreshToken) | Terminate specified session           |
+
+### Quiz Questions (Admin)
+
+| Method   | Endpoint                         | Auth  | Description                                                              |
+| -------- | -------------------------------- | ----- | ------------------------------------------------------------------------ |
+| `GET`    | `/sa/quiz/questions`             | Basic | List questions (paginated; `bodySearchTerm`, `publishedStatus`, sorting) |
+| `POST`   | `/sa/quiz/questions`             | Basic | Create a question (unpublished)                                          |
+| `PUT`    | `/sa/quiz/questions/:id`         | Basic | Update body and correct answers                                          |
+| `PUT`    | `/sa/quiz/questions/:id/publish` | Basic | Publish / unpublish (requires at least one correct answer)               |
+| `DELETE` | `/sa/quiz/questions/:id`         | Basic | Delete a question                                                        |
+
+### Quiz Pair Game
+
+| Method | Endpoint                                   | Auth       | Description                                                         |
+| ------ | ------------------------------------------ | ---------- | ------------------------------------------------------------------- |
+| `POST` | `/pair-game-quiz/pairs/connection`         | Bearer JWT | Join the oldest pending pair or create a new one (`403` if in game) |
+| `GET`  | `/pair-game-quiz/pairs/my-current`         | Bearer JWT | Current unfinished game (`404` if none or finished)                 |
+| `GET`  | `/pair-game-quiz/pairs/:id`                | Bearer JWT | Game by id, including finished (`403` if not a participant)         |
+| `POST` | `/pair-game-quiz/pairs/my-current/answers` | Bearer JWT | Answer the next question (`403` if no active game or all answered)  |
 
 > Full interactive documentation available at `/swagger` (Swagger UI).
 
@@ -300,6 +322,12 @@ yarn migration:show:test
 | `1793911418625-AddPostAndCommentForeignKeys`                | Removes orphans, then FKs `comments.post_id`, `post_likes.post_id` → `posts`, `comment_likes.comment_id` → `comments`, all `ON DELETE CASCADE` |
 | `1793994079727-DropPostsBlogName`                           | Drops denormalized `posts.blog_name` (now read via `JOIN blogs`); `down()` backfills it from `blogs.name`                                      |
 | `1794426843726-DropCommentLikesUserName`                    | Drops unused `comment_likes.user_name`; `down()` backfills it from `user_accounts.login`                                                       |
+| `1794611079788-CreateQuizQuestions`                         | `quiz_questions` table; `correct_answers` stored as `jsonb`                                                                                    |
+| `1795292300380-DropQuizQuestionsUpdatedAtDefault`           | `quiz_questions.updated_at` has no default — it stays `null` until the first update                                                            |
+| `1795717253988-CreateQuizGamesAndPlayersProgress`           | `quiz_games` (status enum) and `players_progress` (score per player), FK `game_id` `ON DELETE CASCADE`                                         |
+| `1796238230450-CreateGameQuestions`                         | `game_questions` (5 questions per game with `position`); `UNIQUE (game_id, question_id)`; questions in use cannot be deleted (`RESTRICT`)      |
+| `1796585763821-AddCreatedAtToPlayersProgress`               | `players_progress.created_at` (`clock_timestamp()`) — defines who is the first and second player                                               |
+| `1797708102746-CreateAnswers`                               | `answers` table; `UNIQUE (player_progress_id, game_question_id)` — one answer per question per player                                          |
 
 ---
 
@@ -354,15 +382,20 @@ Workflow: seed → `ANALYSE <table>` → `EXPLAIN ANALYSE` the exact query the r
 
 Deleting a parent row removes its dependents in the same statement — no orphaned rows and no cleanup code in use cases.
 
-| Child column                 | References    | On delete |
-| ---------------------------- | ------------- | --------- |
-| `posts.blog_id`              | `blogs.id`    | `CASCADE` |
-| `blog_subscriptions.blog_id` | `blogs.id`    | `CASCADE` |
-| `comments.post_id`           | `posts.id`    | `CASCADE` |
-| `post_likes.post_id`         | `posts.id`    | `CASCADE` |
-| `comment_likes.comment_id`   | `comments.id` | `CASCADE` |
+| Child column                 | References            | On delete  |
+| ---------------------------- | --------------------- | ---------- |
+| `posts.blog_id`              | `blogs.id`            | `CASCADE`  |
+| `blog_subscriptions.blog_id` | `blogs.id`            | `CASCADE`  |
+| `comments.post_id`           | `posts.id`            | `CASCADE`  |
+| `post_likes.post_id`         | `posts.id`            | `CASCADE`  |
+| `comment_likes.comment_id`   | `comments.id`         | `CASCADE`  |
+| `players_progress.game_id`   | `quiz_games.id`       | `CASCADE`  |
+| `game_questions.game_id`     | `quiz_games.id`       | `CASCADE`  |
+| `game_questions.question_id` | `quiz_questions.id`   | `RESTRICT` |
+| `answers.game_question_id`   | `game_questions.id`   | `CASCADE`  |
+| `answers.player_progress_id` | `players_progress.id` | `CASCADE`  |
 
-Deleting a blog therefore removes its posts, their comments and all related likes. Covered by e2e tests (`DELETE /sa/blogs/:id`, `DELETE /posts/:id`).
+Deleting a blog therefore removes its posts, their comments and all related likes. Covered by e2e tests (`DELETE /sa/blogs/:id`, `DELETE /posts/:id`). A quiz question that is already part of a game is protected by `RESTRICT`, so game history cannot silently lose its questions.
 
 ### No Drifting Copies
 
@@ -380,6 +413,41 @@ Both `UpdatePostLikeStatusUseCase` and `UpdateCommentLikeStatusUseCase` run insi
 3. `COMMIT` releases the lock; any thrown `DomainException` causes `ROLLBACK` and is returned unchanged (e.g. `404`).
 
 E2E tests fire 10 parallel requests from one user and assert that the user's vote is counted exactly once.
+
+---
+
+## Quiz Pair Game
+
+Two players answer the same 5 random published questions. Each player moves through the questions independently, at their own pace.
+
+### Game Rules
+
+- `POST /connection` joins the **oldest** game in `PendingSecondPlayer` or creates a new one. The second player switches the game to `Active`, sets `startGameDate` and assigns 5 random published questions (`game_questions.position` 1–5).
+- `POST /my-current/answers` always answers the player's **next** unanswered question. The answer is compared after `trim()` + case-insensitive match against every correct answer; `Correct` adds 1 point.
+- The game finishes when **both** players have answered all questions: status `Finished`, `finishGameDate` is set, and the player who finished **first** gets **+1 bonus point**, but only if they have at least one correct answer.
+- A user can take part in only one unfinished game at a time (`403` on a new connection or after the last answer).
+
+### Data Model
+
+```
+quiz_games 1 ── 2 players_progress 1 ── * answers
+     1                                      *
+     └──────── 5 game_questions 1 ──────────┘
+                     * ── 1 quiz_questions
+```
+
+The ORM entities carry the domain rules: `QuestionOrmEntity.checkAnswer()`, `PlayerProgressOrmEntity.addScore()` / `addFinishBonusScore()`, `GameOrmEntity.finishGame()`.
+
+### Concurrency
+
+| Scenario                                    | Protection                                                                                                                                                                                                                                                                         |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Several users connect at the same moment    | `SELECT ... FOR UPDATE SKIP LOCKED` on the pending game: a locked pair is skipped instead of waited for, so no third player joins and no request blocks                                                                                                                            |
+| One player sends several answers at once    | The answer transaction starts with `SELECT ... FOR UPDATE` on the player's progress row, so answers queue up and each gets its own question; `UNIQUE (player_progress_id, game_question_id)` is a database-level guard                                                             |
+| Both players send their last answer at once | The same lock also covers the joined `quiz_games` row (no `OF` clause), so the two "last answers" run one after another and exactly one of them finishes the game and awards the bonus                                                                                             |
+| Deadlock found during development           | An extra lock on the opponent's progress row created a lock cycle (A holds the game and waits for B's progress, B holds its progress and waits for the game). It was removed; reading the opponent's answer count needs no lock because the game row already serializes the finish |
+
+Race scenarios are reproduced in integration tests with 5 parallel requests and, for the simultaneous last answers, a deterministic delay injected inside the transaction (`jest.spyOn`). Each race test was checked to fail when the lock is removed.
 
 ---
 
@@ -416,10 +484,12 @@ yarn migration:run:test
 
 ```bash
 yarn test:unit         # Unit tests only (parallel)
+yarn test:int          # Integration tests: use cases + real DB via CommandBus/QueryBus
 yarn test:e2e          # E2E tests only (sequential, real DB)
 
 # Run a specific file
 yarn test:unit -- --testPathPatterns=blog
+yarn test:int  -- --testPathPatterns=finish-game
 yarn test:e2e  -- --testPathPatterns=auth
 ```
 
@@ -433,14 +503,20 @@ test/
 │   ├── e2e-posts/
 │   ├── e2e-comments/
 │   ├── e2e-security-devices/
+│   ├── e2e-integrations/
+│   ├── e2e-pair-game/
 │   └── e2e-users/
-├── helpers/     # Test managers, init helpers
+├── integration/
+│   └── pair-game/  # Connection, answers, game finish, races (parallel requests, deadlock)
+├── helpers/     # Test managers, seed helpers (questions, users), delay
 ├── mock/        # Email service mock
-├── unit/        # Unit tests (view-dto mapping, entity domain rules, config, utils)
+├── unit/        # Unit tests (view-dto mapping, entity domain rules, config, utils, quiz answer check)
 └── utils/       # Shared test utilities (BadRequestError, expectErrorField)
 ```
 
 E2E tests use **Test Managers** (`BlogTestManager`, `UserTestManager`, etc.) for clean test data setup and reusable assertions via Supertest.
+
+Integration tests build a Nest testing module (`configModule`, `CoreModule`, `QuizGameModule`) without HTTP and call use cases through `CommandBus` / `QueryBus` against the test database. This makes it possible to run several commands in parallel (`Promise.all`) and to inject failures or delays into repository methods with `jest.spyOn` — for example, to verify that the answer is rolled back when saving the score fails.
 
 ---
 
@@ -525,6 +601,9 @@ src/
 │   ├── user-accounts/      # Users, auth, security-devices, ban/unban (PostgreSQL/TypeORM)
 │   │   └── infrastructure/
 │   │       └── sql/        # TypeORM ORM entities + repositories
+│   ├── quiz-game/
+│   │   ├── questions/      # Admin question bank (CRUD + publish)
+│   │   └── pair-game/      # Pairing, answers, game finish (infrastructure/schemas = ORM entities)
 │   ├── integrations/       # Telegram notifications
 │   └── testing/            # Testing controller (/testing/all-data)
 ├── setup/                # App bootstrap: pipes, swagger, global prefix
