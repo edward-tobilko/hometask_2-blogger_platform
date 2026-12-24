@@ -9,8 +9,6 @@
     "moduleResolution": "node",
     "target": "ES2021",
     "outDir": "./dist",
-    "baseUrl": "./",
-
     "esModuleInterop": true,
     "isolatedModules": true,
     "declaration": true,
@@ -29,7 +27,8 @@
     "noFallthroughCasesInSwitch": false,
 
     "paths": {
-      "src/*": ["src/*"]
+      "src/*": ["./src/*"],
+      "test/*": ["./test/*"]
     }
   }
 }
