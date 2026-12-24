@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, In, Repository } from 'typeorm';
+import { EntityManager, In, Not, Repository } from 'typeorm';
 
 import { GameOrmEntity } from '../schemas/game-orm.entity';
 import { PlayerProgressOrmEntity } from '../schemas/player-progress-orm.entity';
@@ -87,6 +87,19 @@ export class PairGameRepository {
       .orderBy('RANDOM()')
       .limit(QUESTIONS_PER_GAME)
       .getMany();
+  }
+
+  async findOpponentPlayerProgress(
+    manager: EntityManager,
+    userId: string,
+    gameId: string,
+  ): Promise<PlayerProgressOrmEntity | null> {
+    return manager.getRepository(PlayerProgressOrmEntity).findOne({
+      where: {
+        userId: Not(userId), // покажет опоннента (не под токеном);
+        gameId,
+      },
+    });
   }
 
   async saveGame(

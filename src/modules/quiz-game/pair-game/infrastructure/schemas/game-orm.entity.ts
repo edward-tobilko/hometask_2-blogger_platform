@@ -41,4 +41,11 @@ export class GameOrmEntity {
       this.startGameDate = new Date();
     }
   }
+
+  finishGame(): void {
+    if (this.status === GameStatusEnum.ACTIVE) {
+      this.status = GameStatusEnum.FINISHED;
+      this.finishGameDate = new Date();
+    }
+  }
 }

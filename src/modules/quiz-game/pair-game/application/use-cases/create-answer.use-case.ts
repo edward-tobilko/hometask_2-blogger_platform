@@ -51,21 +51,21 @@ export class CreateAnswerUseCase implements ICommandHandler<
           message: 'You are not in active game',
         });
 
-      console.log('playerProgress', playerProgress);
+      console.log('playerProgress ->', playerProgress);
       // {
-      //   id: 'b9296ee7-ec2f-49f8-90c8-408f6eb300a4',
-      //   gameId: '43078d26-ec05-4c29-a4a9-180266320dfb',
-      //   userId: '4ecae147-54f7-4f69-8c54-c3fb52dc30da',
-      //   score: 0,
-      //   createdAt: 2026-12-11T18:24:20.325Z,
+      // id: '0dc40da3-a392-4584-a9d9-36c5f841e9e8',
+      // gameId: '43078d26-ec05-4c29-a4a9-180266320dfb',
+      // userId: '26f1bd7a-b23f-4908-93b3-c50b2e83ab7d',
+      // score: 0,
+      // createdAt: 2026-12-11T18:23:05.265Z,
 
-      //   game: GameOrmEntity {
-      //     id: '43078d26-ec05-4c29-a4a9-180266320dfb',
-      //     status: 'Active',
-      //     pairCreatedDate: 2026-12-11T18:23:05.257Z,
-      //     startGameDate: 2026-12-11T18:24:20.319Z,
-      //     finishGameDate: null
-      //   }
+      // game: GameOrmEntity {
+      //   id: '43078d26-ec05-4c29-a4a9-180266320dfb',
+      //   status: 'Active',
+      //   pairCreatedDate: 2026-12-11T18:23:05.257Z,
+      //   startGameDate: 2026-12-11T18:24:20.319Z,
+      //   finishGameDate: null
+      // }
       // }
 
       // * 2. На сколько вопросов игрок уже ответил ? Смотрит в свой блокнот с ответами.
@@ -77,10 +77,10 @@ export class CreateAnswerUseCase implements ICommandHandler<
       if (countQuestions === QUESTIONS_PER_GAME)
         throw new DomainException({
           code: DomainExceptionCode.Forbidden,
-          message: 'Player has already answered all questions',
+          message: 'You have already answered for all questions',
         });
 
-      console.log('countQuestions', countQuestions); // 0
+      console.log('countQuestions ->', countQuestions); // 0
 
       // * 3. Какой вопросс следующий ?
       const nextQuestion = await this.pairGameRepo.findNextQuestion(
@@ -95,7 +95,7 @@ export class CreateAnswerUseCase implements ICommandHandler<
           message: 'Active game has no question at position N',
         });
 
-      console.log('nextQuestion', nextQuestion);
+      console.log('nextQuestion ->', nextQuestion);
       // {
       //   id: '432a7aa3-731c-4587-88ba-89e9a248902c',
       //   gameId: '43078d26-ec05-4c29-a4a9-180266320dfb',
@@ -114,7 +114,7 @@ export class CreateAnswerUseCase implements ICommandHandler<
       // * 4. Правильный ли ответ ? Сверяет текущий ответ с правильными ответами: quiz_questions.correct_answers.
       const answerStatus = nextQuestion.question.checkAnswer(dto.answer);
 
-      console.log('answerStatus', answerStatus); // Correct / Incorrect
+      console.log('answerStatus ->', answerStatus); // Correct / Incorrect
 
       // * 5. Записать ответ в бд(answers) + балл.
       const createdAnswer = AnswerOrmEntity.createAnswer(
@@ -125,7 +125,9 @@ export class CreateAnswerUseCase implements ICommandHandler<
 
       const answer = await this.pairGameRepo.saveAnswer(manager, createdAnswer);
 
-      console.log('answer', answer);
+      playerProgress.addScore(answer.answerStatus);
+
+      console.log('answer ->', answer);
       // {
       //   gameQuestionId: '432a7aa3-731c-4587-88ba-89e9a248902c',
       //   playerProgressId: 'b9296ee7-ec2f-49f8-90c8-408f6eb300a4',
@@ -134,21 +136,76 @@ export class CreateAnswerUseCase implements ICommandHandler<
       //   id: '3eec1a8c-2ed3-4210-8cf3-8b74a3721516'
       // }
 
-      playerProgress.addScore(answer.answerStatus);
+      // * 6. Последний вопрос ?
+      if (countQuestions + 1 === QUESTIONS_PER_GAME) {
+        // * 7.1. Найти соперника.
+        const opponent = await this.pairGameRepo.findOpponentPlayerProgress(
+          manager,
+          userId,
+          playerProgress.gameId,
+        );
 
-      // TODO: finish game when both players answered all questions.
+        if (!opponent)
+          throw new DomainException({
+            code: DomainExceptionCode.InternalServerError,
+            message: 'Active game has no opponent',
+          });
 
-      const playerProgressResult = await this.pairGameRepo.savePlayerProgress(
-        playerProgress,
-        manager,
-      );
+        console.log('opponent ->', opponent);
+        // {
+        // id: '0dc40da3-a392-4584-a9d9-36c5f841e9e8',
+        // gameId: '43078d26-ec05-4c29-a4a9-180266320dfb',
+        // userId: '26f1bd7a-b23f-4908-93b3-c50b2e83ab7d',
+        // score: 3,
+        // createdAt: 2026-12-11T18:23:05.265Z
+        // }
 
-      console.log('playerProgressResult', playerProgressResult);
+        // * 7.2. Соперник ответил на все вопроссы ?
+        const countOpponentQuestions =
+          await this.pairGameRepo.countAnswersQuestions(manager, opponent.id);
+
+        console.log('countOpponentQuestions ->', countOpponentQuestions); // 3
+
+        if (countOpponentQuestions === QUESTIONS_PER_GAME) {
+          // * 8.1. Игра -> Finished + дата окончания игры.
+          playerProgress.game.finishGame();
+
+          // * 8.2. Начисляем бонус первому кто завершил игру, только если score > 0. Бонус начисляется не в момент моего последнего ответа, а позже, когда последний вопрос закрывает соперник.
+          opponent.addFinishBonusScore(playerProgress.game.status);
+
+          // * 8.3. Сохранить игру + соперника.
+          await this.pairGameRepo.saveGame(playerProgress.game, manager);
+
+          const savedOpponentResult =
+            await this.pairGameRepo.savePlayerProgress(opponent, manager);
+
+          console.log('savedOpponentResult ->', savedOpponentResult);
+          // {
+          //   id: 'b9296ee7-ec2f-49f8-90c8-408f6eb300a4',
+          //   gameId: '43078d26-ec05-4c29-a4a9-180266320dfb',
+          //   userId: '4ecae147-54f7-4f69-8c54-c3fb52dc30da',
+          //   score: 3,
+          //   createdAt: 2026-12-11T18:24:20.325Z,
+          //   game: GameOrmEntity {
+          //     id: '43078d26-ec05-4c29-a4a9-180266320dfb',
+          //     status: 'Active',
+          //     pairCreatedDate: 2026-12-11T18:23:05.257Z,
+          //     startGameDate: 2026-12-11T18:24:20.319Z,
+          //     finishGameDate: null
+          //   }
+          // }
+        }
+      }
+
+      const savedPlayerProgressResult =
+        await this.pairGameRepo.savePlayerProgress(playerProgress, manager);
+
+      console.log('savedPlayerProgressResult ->', savedPlayerProgressResult);
       // {
       //   id: 'b9296ee7-ec2f-49f8-90c8-408f6eb300a4',
       //   gameId: '43078d26-ec05-4c29-a4a9-180266320dfb',
       //   userId: '4ecae147-54f7-4f69-8c54-c3fb52dc30da',
-      //   score: 1,
+      //   score: 5,
       //   createdAt: 2026-12-11T18:24:20.325Z,
       //   game: GameOrmEntity {
       //     id: '43078d26-ec05-4c29-a4a9-180266320dfb',
