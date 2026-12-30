@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { SkipThrottle } from '@nestjs/throttler';
+import { ApiBasicAuth } from '@nestjs/swagger';
 
 import { API_ROUTES } from 'src/core/constants/api-routes.constants';
 import { CreateQuestionInputDto } from '../input-dto/create-question.input-dto';
@@ -30,6 +31,7 @@ import { UpdateQuestionCommand } from '../../application/use-cases/update-questi
 import { PublishQuestionCommand } from '../../application/use-cases/publish-question.use-case';
 import { PublishQuestionInputDto } from '../input-dto/publish-question.input-dto';
 
+@ApiBasicAuth('basicAuth') // имя схемы из swaggerSetup -> .addBasicAuth(...);
 @UseGuards(BasicAuthGuard)
 @SkipThrottle()
 @Controller(API_ROUTES.quizQuestions)

@@ -8,6 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { ApiBearerAuth } from '@nestjs/swagger';
 
 import { API_ROUTES } from 'src/core/constants/api-routes.constants';
 import { JwtAuthGuard } from 'src/modules/user-accounts/guards/bearer/jwt-auth.guard';
@@ -21,6 +22,7 @@ import { AnswerInputDto } from '../input-dto/answer.input-dto';
 import { CreateAnswerCommand } from '../../application/use-cases/create-answer.use-case';
 import { AnswerViewModel } from '../view-dto/answer.view-dto';
 
+@ApiBearerAuth() // swaggerSetup -> без имени, так как зарегистрирован без второго аргумента, а значит, под именем по умолчанию bearer;
 @UseGuards(JwtAuthGuard)
 @Controller(API_ROUTES.pairQuizGame)
 export class PairGameController {
