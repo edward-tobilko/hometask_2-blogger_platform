@@ -4,12 +4,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { SaBlogsController } from './blogs/api/controllers/sa-blogs.controller';
 import { PostsController } from './posts/api/controllers/posts.controller';
 import { CommentsController } from './comments/api/controllers/comment.controller';
-import { GetCommentByIdQuery } from './comments/application/queries/comments-query.services';
+import { GetCommentByIdQueryHandler } from './comments/application/queries/comments.query';
 import { GetPostByIdQueryHandler } from './posts/application/queries/get-post-by-id.query';
 import { GetPostsListQueryHandler } from './posts/application/queries/get-posts-list.query';
 import { CreateCommentUseCase } from './posts/application/use-cases/create-comment.use-case';
 import { UserAccountsModule } from '../user-accounts/user-accounts.module';
-import { BlogsExternalQueryRepository } from './blogs/infrastructure/external-query/blogs.external-query-repo';
 import { CreatePostUseCase } from './posts/application/use-cases/create-post.use-case';
 import { UpdatePostByIdUseCase } from './posts/application/use-cases/update-post.use-case';
 import { DeletePostByIdUseCase } from './posts/application/use-cases/delete-post.use-case';
@@ -59,7 +58,7 @@ const queryHandlers = [
   GetCommentByPostIdQueryHandler,
 
   // * Comments contract
-  GetCommentByIdQuery,
+  GetCommentByIdQueryHandler,
 ];
 
 const commandHandlers = [
@@ -125,7 +124,6 @@ const eventHandlers = [PostCreatedEventHandler];
 
     // * External
     CommentsExternalRepository,
-    BlogsExternalQueryRepository,
   ],
 
   exports: [CommentsExternalRepository],

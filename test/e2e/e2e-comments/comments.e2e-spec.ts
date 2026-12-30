@@ -13,6 +13,7 @@ import { UpdateCommentDto } from 'src/modules/bloggers-platform/comments/api/dto
 import { commentsContentConstraints } from 'src/modules/bloggers-platform/comments/api/constraints/comments.constraints';
 import { BadRequestError } from '../../utils/bad-request-error.util';
 import { LikeStatus } from 'src/core/enums/like-status.enum';
+import { BanDuration } from 'src/core/enums/ban-duration.enum';
 
 describe('Comments swagger contract', () => {
   let app: INestApplication;
@@ -97,6 +98,52 @@ describe('Comments swagger contract', () => {
       );
     });
 
+    it('status 204 - parallel likes from one user should count once', async () => {
+      // * 10 одинаковых запросов одновременно — имитация двойного клика / ретраев сети.
+      await Promise.all(
+        Array.from({ length: 10 }, () =>
+          commentTestManager.setLikeStatus(
+            createdComment.id,
+            LikeStatus.Like,
+            accessToken,
+          ),
+        ),
+      );
+
+      const comment = await commentTestManager.getCommentById(
+        createdComment.id,
+        accessToken,
+      );
+
+      expect(comment.likesInfo?.likesCount).toBe(1);
+      expect(comment.likesInfo?.dislikesCount).toBe(0);
+      expect(comment.likesInfo?.myStatus).toBe(LikeStatus.Like);
+    });
+
+    it('status 204 - parallel Like / Dislike switches from one user should keep counters consistent', async () => {
+      // * Один юзер дёргает статус туда-сюда параллельно — в итоге у него ровно один голос.
+      await Promise.all(
+        Array.from({ length: 10 }, (_, i) =>
+          commentTestManager.setLikeStatus(
+            createdComment.id,
+            i % 2 === 0 ? LikeStatus.Like : LikeStatus.Dislike,
+            accessToken,
+          ),
+        ),
+      );
+
+      const comment = await commentTestManager.getCommentById(
+        createdComment.id,
+        accessToken,
+      );
+
+      const { likesCount, dislikesCount, myStatus } = comment.likesInfo!;
+
+      // * Какой статус победил — неважно, но сумма голосов одного юзера = 1 и совпадает с myStatus.
+      expect(likesCount + dislikesCount).toBe(1);
+      expect(myStatus === LikeStatus.Like ? likesCount : dislikesCount).toBe(1);
+    });
+
     it('status 401 - if unauthorized', async () => {
       await commentTestManager.setLikeStatus(
         createdComment.id,
@@ -113,6 +160,44 @@ describe('Comments swagger contract', () => {
         accessToken,
         HttpStatus.NOT_FOUND,
       );
+    });
+
+    it('status 404 - if comment is hidden because its author is banned', async () => {
+      // * Второй юзер, который будет лайкать.
+      const liker = await authTestManager.getRegisteredAndConfirmedUser();
+
+      const { accessToken: likerToken } = await authTestManager.login({
+        loginOrEmail: liker.login,
+        password: liker.password,
+      });
+
+      // * Баним автора комментария -> комментарий скрыт (is_banned = true).
+      await authTestManager.banUser(createdComment.commentatorInfo.userId, {
+        isBanned: true,
+        banReason: 'spam spam spam spam spam',
+        banExpiresAt: BanDuration.PERMANENT,
+      });
+
+      // * Лайк скрытого комментария = как лайк несуществующего.
+      await commentTestManager.setLikeStatus(
+        createdComment.id,
+        LikeStatus.Like,
+        likerToken,
+        HttpStatus.NOT_FOUND,
+      );
+
+      // * Разбаниваем -> комментарий снова виден, счётчики не изменились
+      await authTestManager.banUser(createdComment.commentatorInfo.userId, {
+        isBanned: false,
+      });
+
+      const comment = await commentTestManager.getCommentById(
+        createdComment.id,
+        likerToken,
+      );
+
+      expect(comment.likesInfo?.likesCount).toBe(0);
+      expect(comment.likesInfo?.myStatus).toBe(LikeStatus.None);
     });
 
     it.each([

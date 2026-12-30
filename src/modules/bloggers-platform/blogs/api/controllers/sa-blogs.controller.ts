@@ -37,12 +37,13 @@ import { ApiGetPostsForBlogSwagger } from '../decorators/swagger/get-posts-for-b
 import { CreatePostForBlogSwagger } from '../decorators/swagger/create-post-for-blog-swagger.decorator';
 import { ApiUpdateBlogSwagger } from '../decorators/swagger/update-blog-swagger.decorator';
 import { ApiDeleteBlogSwagger } from '../decorators/swagger/delete-blog-swagger.decorator';
-import { CurrentUserOptionalFromRequest } from 'src/modules/user-accounts/guards/decorators/params/current-user.param-decorator';
 import { UuidValidationPipe } from 'src/core/pipes/uuid-validation.pipe';
 import { UpdatePostByIdCommand } from 'src/modules/bloggers-platform/posts/application/use-cases/update-post.use-case';
 import { ApiUpdatePostForBlogSwagger } from '../decorators/swagger/update-post-for-blog-swagger.decorator';
 import { ApiDeletePostForBlogSwagger } from '../decorators/swagger/delete-post-for-blog-swagger.decorator';
 import { DeletePostByIdCommand } from 'src/modules/bloggers-platform/posts/application/use-cases/delete-post.use-case';
+import { GetBlogByIdQuery } from '../../application/queries/get-blog.query';
+import { GetPostByIdQuery } from 'src/modules/bloggers-platform/posts/application/queries/get-post-by-id.query';
 
 @ApiTags('SuperAdminBlogs')
 @SkipThrottle()
@@ -58,9 +59,8 @@ export class SaBlogsController {
   @Get()
   async getBlogsList(
     @Query() query: BlogsQueryDto,
-    @CurrentUserOptionalFromRequest() user: { id: string } | null,
   ): Promise<PaginatedViewDto<BlogViewModel[]>> {
-    return this.queryBus.execute(new GetBlogsListQuery(query, user?.id));
+    return this.queryBus.execute(new GetBlogsListQuery(query));
   }
 
   @ApiCreateBlogSwagger('Create new blog')
@@ -75,9 +75,10 @@ export class SaBlogsController {
       websiteUrl: dto.websiteUrl,
     });
 
-    const blogInstance = await this.commandBus.execute(command);
+    const { id } = await this.commandBus.execute(command);
+    const query = new GetBlogByIdQuery(id);
 
-    return BlogViewModel.mapToViewModel(blogInstance);
+    return this.queryBus.execute(query);
   }
 
   @ApiUpdateBlogSwagger('Update existing Blog by id with inputModel')
@@ -111,11 +112,18 @@ export class SaBlogsController {
     @Body()
     dto: CreatePostForBlogDto,
   ): Promise<PostViewModel> {
-    const command = new CreatePostCommand({ ...dto, blogId }); // делегируем создания поста с энд-поинта "posts"
-    const post = await this.commandBus.execute(command);
-    const postOutput = PostViewModel.mapToViewModel(post);
+    const command = new CreatePostCommand({
+      title: dto.title,
+      shortDescription: dto.shortDescription,
+      content: dto.content,
+      blogId: blogId,
+    }); // делегируем создания поста с энд-поинта "posts";
 
-    return postOutput;
+    const result = await this.commandBus.execute(command);
+
+    const query = new GetPostByIdQuery(result.id);
+
+    return this.queryBus.execute(query);
   }
 
   @ApiGetPostsForBlogSwagger('Returns posts for bog with paging and sorting')
@@ -123,11 +131,8 @@ export class SaBlogsController {
   async getPostsListForBlog(
     @Param('blogId', UuidValidationPipe) blogId: string,
     @Query() query: PostsQueryDto,
-    @CurrentUserOptionalFromRequest() user: { id: string } | null,
   ): Promise<PostsPaginatedViewModel> {
-    return this.queryBus.execute(
-      new GetPostsForBlogQuery(blogId, query, user?.id),
-    );
+    return this.queryBus.execute(new GetPostsForBlogQuery(blogId, query));
   }
 
   @ApiUpdatePostForBlogSwagger('Update existing post by id with inputModel')

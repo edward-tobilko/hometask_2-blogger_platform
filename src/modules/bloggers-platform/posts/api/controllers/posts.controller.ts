@@ -48,9 +48,10 @@ import { CommentViewModel } from 'src/modules/bloggers-platform/comments/api/dto
 import { UuidValidationPipe } from 'src/core/pipes/uuid-validation.pipe';
 import { JwtOptionalAuthGuard } from 'src/modules/user-accounts/guards/bearer/jwt-optional-auth.guard';
 import { GetCommentByPostIdQuery } from '../../application/queries/get-comment-by-post-id.query';
-import { PostIdParamDto } from '../dto/post-params.dto';
 import { UpdatePostLikeStatusCommand } from './../../application/use-cases/update-post-like-status.use-case';
 import { CommentsQueryDto } from 'src/modules/bloggers-platform/comments/api/dto/input-dto/comments-query.input-dto';
+import { GetCommentByIdQuery } from 'src/modules/bloggers-platform/comments/application/queries/comments.query';
+import { PostIdParamDto } from '../dto/input-dto/post-id.input-dto';
 
 @ApiTags('Posts')
 @SkipThrottle()
@@ -101,15 +102,16 @@ export class PostsController {
     @Param('postId', UuidValidationPipe) postId: string,
     @Body() dto: CreateCommentInputDto,
     @CurrentUserFromRequest() currentUser: { id: string },
-  ) {
+  ): Promise<CommentViewModel> {
     const command = new CreateCommentCommand(
       postId,
       dto.content,
       currentUser.id,
     );
-    const commentInstance = await this.commandBus.execute(command);
+    const { id } = await this.commandBus.execute(command);
+    const query = new GetCommentByIdQuery(id);
 
-    return CommentViewModel.mapToViewModel(commentInstance);
+    return await this.queryBus.execute(query);
   }
 
   @ApiGetPostsSwagger('Returns all posts')
@@ -128,10 +130,18 @@ export class PostsController {
   @Post()
   @UseGuards(BasicAuthGuard)
   async createPost(@Body() dto: CreatePostDto): Promise<PostViewModel> {
-    const command = new CreatePostCommand(dto);
-    const postDoc = await this.commandBus.execute(command);
+    const command = new CreatePostCommand({
+      title: dto.title,
+      shortDescription: dto.shortDescription,
+      content: dto.content,
+      blogId: dto.blogId,
+    }); // явный маппинг API DTO -> domain DTO: в домен попадают только объявленные поля, лишнее из запроса отсекается;
 
-    return PostViewModel.mapToViewModel(postDoc);
+    const { id } = await this.commandBus.execute(command);
+
+    const query = new GetPostByIdQuery(id);
+
+    return this.queryBus.execute(query);
   }
 
   @ApiGetPostByIdSwagger('Return post by id')
@@ -153,7 +163,11 @@ export class PostsController {
     @Body() dto: UpdatePostDto,
   ): Promise<void> {
     return this.commandBus.execute<UpdatePostByIdCommand>(
-      new UpdatePostByIdCommand(dto.blogId, params.id, dto),
+      new UpdatePostByIdCommand(dto.blogId, params.id, {
+        title: dto.title,
+        shortDescription: dto.shortDescription,
+        content: dto.content,
+      }),
     );
   }
 

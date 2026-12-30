@@ -1,4 +1,4 @@
-import { Column, Entity, OneToOne } from 'typeorm';
+import { Column, Entity, Index, OneToOne } from 'typeorm';
 import { randomUUID } from 'crypto';
 
 import { BaseDBEntity } from 'src/core/base-entity/base-db.entity';
@@ -11,11 +11,18 @@ import {
 import { DomainExceptionCode } from 'src/core/exceptions/domain.exception-codes';
 
 @Entity('user_accounts') // in SQL the convention is 'snake_case'
+// * Email is unique among active users only: a soft-deleted account frees its email so the person can register again. Login stays globally unique (see `login` column) to prevent impersonation of deleted users.
+@Index('IDX_user_accounts_email_active', ['email'], {
+  unique: true,
+  where: '"deleted_at" IS NULL',
+})
 export class UserAccountOrmEntity extends BaseDBEntity {
-  @Column({ unique: true })
+  @Column({ unique: true }) // globally unique on purpose — see IDX_user_accounts_email_active
+  @Index('IDX_user_accounts_login_trgm', { synchronize: false })
   login!: string;
 
-  @Column({ unique: true })
+  @Column()
+  @Index('IDX_user_accounts_email_trgm', { synchronize: false })
   email!: string;
 
   @Column({ name: 'password_hash' })
@@ -23,6 +30,7 @@ export class UserAccountOrmEntity extends BaseDBEntity {
 
   // * Вложеный обьект (сплющенные поля) "emailConfirmation"
   @Column({ name: 'confirmation_code', type: 'uuid', nullable: true })
+  @Index('IDX_user_accounts_confirmation_code')
   confirmationCode!: string | null;
 
   @Column({
@@ -37,6 +45,9 @@ export class UserAccountOrmEntity extends BaseDBEntity {
 
   // * Вложеный обьект (сплющенные поля) "passwordRecovery"
   @Column({ name: 'recovery_code', type: 'uuid', nullable: true })
+  @Index('IDX_user_accounts_recovery_code', {
+    where: '"recovery_code" IS NOT NULL',
+  })
   recoveryCode!: string | null;
 
   @Column({ name: 'recovery_code_expiry', type: 'timestamptz', nullable: true })
@@ -52,6 +63,9 @@ export class UserAccountOrmEntity extends BaseDBEntity {
     type: 'varchar',
     default: null,
     nullable: true,
+  })
+  @Index('IDX_user_accounts_telegram_confirmation_code', {
+    where: '"telegram_confirmation_code" IS NOT NULL',
   })
   telegramConfirmationCode!: string | null;
 

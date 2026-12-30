@@ -1,6 +1,7 @@
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { Server } from 'http';
+import { DataSource } from 'typeorm';
 
 import { BlogTestManager } from 'test/helpers/blogs-test-manager.helper';
 import { deleteAllData } from 'test/helpers/delete-all-date.helper';
@@ -23,6 +24,7 @@ import {
 import { UserTestManager } from 'test/helpers/users-test-manager.helper';
 import { PostTestManager } from 'test/helpers/posts-test-manager.helper';
 import { SubscriptionStatus } from 'src/core/enums/subscription-status.enum';
+import { PostsSortBy } from 'src/modules/bloggers-platform/posts/api/dto/input-dto/posts-query.input-dto';
 
 describe('Blogs swagger contract', () => {
   let app: INestApplication;
@@ -120,6 +122,50 @@ describe('Blogs swagger contract', () => {
       expect(
         response.items.find((item) => item.name === 'javascript'),
       ).toBeUndefined();
+    });
+
+    it('status 200 - searchNameTerm treats "_" as a literal, not a wildcard', async () => {
+      await blogTestManager.createBlog({
+        name: 'nest_js',
+        description: 'framework',
+        websiteUrl: 'https://nest-framework.com',
+      });
+
+      await blogTestManager.createBlog({
+        name: 'nestXjs',
+        description: 'framework',
+        websiteUrl: 'https://nestx-framework.com',
+      });
+
+      const response = await blogTestManager.getBlogsPaginatedList({
+        query: { searchNameTerm: 'nest_js' },
+      });
+
+      // * без экранирования "_" совпал бы с "X" -> totalCount = 2
+      expect(response.totalCount).toBe(1);
+      expect(response.items[0].name).toBe('nest_js');
+    });
+
+    it('status 200 - searchNameTerm treats "%" as a literal, not a wildcard', async () => {
+      await blogTestManager.createBlog({
+        name: 'growth 100%',
+        description: 'percent',
+        websiteUrl: 'https://percent.com',
+      });
+
+      await blogTestManager.createBlog({
+        name: 'javascript',
+        description: 'language',
+        websiteUrl: 'https://js-language.com',
+      });
+
+      const response = await blogTestManager.getBlogsPaginatedList({
+        query: { searchNameTerm: '%' },
+      });
+
+      // * без экранирования "%%%" совпал бы со всеми блогами -> totalCount = 2
+      expect(response.totalCount).toBe(1);
+      expect(response.items[0].name).toBe('growth 100%');
     });
 
     it('status 200 - sorting blogs by sortDirection and sortBy', async () => {
@@ -356,6 +402,51 @@ describe('Blogs swagger contract', () => {
         undefined,
         HttpStatus.NOT_FOUND,
       );
+    });
+  });
+
+  describe('Tests for GET: /api/blogs/:blogId/posts/count end-point', () => {
+    it('status 200 - returns 0 for blog without posts', async () => {
+      const blog = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+
+      const response = await request(httpServer)
+        .get(`${blogsPath}/${blog.id}/posts/count`)
+        .expect(HttpStatus.OK);
+
+      expect(response.body).toEqual({ postsCount: 0 });
+    });
+
+    it('status 200 - counts posts of this blog only', async () => {
+      const blog = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+      const otherBlog = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+
+      await blogTestManager.createSeveralPostsForBlog(blog.id, 3);
+      await blogTestManager.createSeveralPostsForBlog(otherBlog.id, 2);
+
+      const response = await request(httpServer)
+        .get(`${blogsPath}/${blog.id}/posts/count`)
+        .expect(HttpStatus.OK);
+
+      // * посты otherBlog не должны попасть в счётчик blog
+      expect(response.body).toEqual({ postsCount: 3 });
+    });
+
+    it('status 404 - non-existent blog', async () => {
+      await request(httpServer)
+        .get(`${blogsPath}/00000000-0000-0000-0000-000000000000/posts/count`)
+        .expect(HttpStatus.NOT_FOUND);
+    });
+
+    it('status 400 - invalid uuid in blogId', async () => {
+      await request(httpServer)
+        .get(`${blogsPath}/not-a-uuid/posts/count`)
+        .expect(HttpStatus.BAD_REQUEST);
     });
   });
 
@@ -637,6 +728,83 @@ describe('Blogs swagger contract', () => {
       await blogTestManager.getBlogById(result.id, HttpStatus.NOT_FOUND);
     });
 
+    it('status 204 - should cascade delete posts of removed blog', async () => {
+      const blog = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+      const posts = await blogTestManager.createSeveralPostsForBlog(blog.id, 2);
+
+      await blogTestManager.deleteBlog(blog.id);
+
+      // * каждый пост удалённого блога -> 404
+      for (const post of posts) {
+        await postTestManager.getPostById(post.id, HttpStatus.NOT_FOUND);
+      }
+
+      // * и в общем списке их тоже нет
+      const postsList = await postTestManager.getPostsPaginatedList();
+
+      expect(postsList.totalCount).toBe(0);
+    });
+
+    it('status 204 - should NOT delete posts of other blogs', async () => {
+      const blogToDelete = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+      const blogToKeep = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+
+      await blogTestManager.createSeveralPostsForBlog(blogToDelete.id, 1);
+
+      const [keptPost] = await blogTestManager.createSeveralPostsForBlog(
+        blogToKeep.id,
+        1,
+      );
+
+      await blogTestManager.deleteBlog(blogToDelete.id);
+
+      // * пост другого блога остался
+      await postTestManager.getPostById(keptPost.id, HttpStatus.OK);
+
+      const postsList = await postTestManager.getPostsPaginatedList();
+
+      expect(postsList.totalCount).toBe(1);
+      expect(postsList.items[0].id).toBe(keptPost.id);
+    });
+
+    it('status 204 - should cascade delete subscriptions of removed blog', async () => {
+      const blog = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+
+      const { login, password } =
+        await userTestManager.getRegisteredAndConfirmedUser();
+
+      const { accessToken } = await userTestManager.login({
+        loginOrEmail: login,
+        password,
+      });
+
+      await blogTestManager.subscribeToBlog(blog.id, accessToken);
+
+      const dataSource = app.get(DataSource);
+      const countSubscriptions = async (): Promise<number> => {
+        const [{ count }] = await dataSource.query<{ count: string }[]>(
+          `SELECT count(*) FROM blog_subscriptions WHERE blog_id = $1`,
+          [blog.id],
+        );
+
+        return Number(count);
+      };
+
+      expect(await countSubscriptions()).toBe(1); // * подписка точно была
+
+      await blogTestManager.deleteBlog(blog.id);
+
+      expect(await countSubscriptions()).toBe(0);
+    });
+
     it('status 404 - if blog not found', async () => {
       const dto = blogTestManager.getBlogInputDto();
 
@@ -656,23 +824,6 @@ describe('Blogs swagger contract', () => {
       await request(httpServer)
         .delete(`${saBlogsPath}/${blog.id}`)
         .expect(HttpStatus.UNAUTHORIZED);
-    });
-  });
-
-  describe('Tests for POST: /api/blogs/:id/subscribe end-point', () => {
-    it('status 204 - should subscribe to blog', async () => {
-      const blogDto = blogTestManager.getBlogInputDto();
-      const blog = await blogTestManager.createBlog(blogDto);
-
-      const { login, password } =
-        await userTestManager.getRegisteredAndConfirmedUser();
-
-      const { accessToken } = await userTestManager.login({
-        loginOrEmail: login,
-        password,
-      });
-
-      await blogTestManager.subscribeToBlog(blog.id, accessToken);
     });
   });
 
@@ -815,6 +966,139 @@ describe('Blogs swagger contract', () => {
       expect(afterUnsubscribe.currentUserSubscriptionStatus).toBe(
         'Unsubscribed',
       );
+    });
+  });
+
+  describe('Tests for GET: /api/blogs/:blogId/subscribers/count end-point', () => {
+    it('status 200 - returns 0 for blog without subscribers', async () => {
+      const blog = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+
+      const response = await request(httpServer)
+        .get(`${blogsPath}/${blog.id}/subscribers/count`)
+        .expect(HttpStatus.OK);
+
+      expect(response.body).toEqual({ subscribersCount: 0 });
+    });
+
+    it('status 200 - counts subscribers of this blog only', async () => {
+      const blog = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+      const otherBlog = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+
+      const { login, password } =
+        await userTestManager.getRegisteredAndConfirmedUser();
+
+      const { accessToken } = await userTestManager.login({
+        loginOrEmail: login,
+        password,
+      });
+
+      await blogTestManager.subscribeToBlog(blog.id, accessToken);
+      await blogTestManager.subscribeToBlog(otherBlog.id, accessToken);
+
+      const response = await request(httpServer)
+        .get(`${blogsPath}/${blog.id}/subscribers/count`)
+        .expect(HttpStatus.OK);
+
+      // * подписка на otherBlog не должна попасть в счётчик blog
+      expect(response.body).toEqual({ subscribersCount: 1 });
+    });
+
+    it('status 404 - non-existent blog', async () => {
+      await request(httpServer)
+        .get(
+          `${blogsPath}/00000000-0000-0000-0000-000000000000/subscribers/count`,
+        )
+        .expect(HttpStatus.NOT_FOUND);
+    });
+
+    it('status 400 - invalid uuid in blogId', async () => {
+      await request(httpServer)
+        .get(`${blogsPath}/not-a-uuid/subscribers/count`)
+        .expect(HttpStatus.BAD_REQUEST);
+    });
+  });
+
+  // * EXTRA tests over the basic API logic
+  describe('blogName of posts after blog rename', () => {
+    it('status 204 - GET /posts/:id should return new blogName', async () => {
+      const blog = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+
+      const [post] = await blogTestManager.createSeveralPostsForBlog(
+        blog.id,
+        1,
+      );
+
+      const newName = 'renamed blog';
+
+      await blogTestManager.updateBlog(
+        blog.id,
+        blogTestManager.getBlogInputDto({ name: newName }),
+      );
+
+      const postResponse = await postTestManager.getPostById(post.id);
+
+      expect(postResponse.blogName).toBe(newName);
+    });
+
+    it('status 204 - GET /posts and GET /blogs/:blogId/posts should return new blogName', async () => {
+      const blog = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto(),
+      );
+
+      await blogTestManager.createSeveralPostsForBlog(blog.id, 2);
+
+      const newName = 'renamed blog';
+
+      await blogTestManager.updateBlog(
+        blog.id,
+        blogTestManager.getBlogInputDto({ name: newName }),
+      );
+
+      const postsList = await postTestManager.getPostsPaginatedList();
+      const postsForBlog = await blogTestManager.getPostsForBlogPaginatedList(
+        blog.id,
+      );
+
+      // * каждый пост в обоих списках — с новым именем
+      for (const post of [...postsList.items, ...postsForBlog.items]) {
+        expect(post.blogName).toBe(newName);
+      }
+    });
+
+    it('status 204 - sortBy=blogName should order posts by new blog name', async () => {
+      const blogA = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto({ name: 'aaa' }),
+      );
+
+      const blogB = await blogTestManager.createBlog(
+        blogTestManager.getBlogInputDto({ name: 'bbb' }),
+      );
+
+      await blogTestManager.createSeveralPostsForBlog(blogA.id, 1);
+      await blogTestManager.createSeveralPostsForBlog(blogB.id, 1);
+
+      // * "aaa" -> "zzz": блог A должен уйти в конец сортировки
+      await blogTestManager.updateBlog(
+        blogA.id,
+        blogTestManager.getBlogInputDto({ name: 'zzz' }),
+      );
+
+      const result = await postTestManager.getPostsPaginatedList({
+        query: {
+          sortBy: PostsSortBy.BlogName,
+          sortDirection: SortDirections.ASC,
+        },
+      });
+
+      expect(result.items.map((post) => post.blogName)).toEqual(['bbb', 'zzz']);
     });
   });
 });

@@ -1,10 +1,10 @@
+import { DataSource } from 'typeorm';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 
 import { DomainException } from 'src/core/exceptions/domain.exception';
 import { DomainExceptionCode } from 'src/core/exceptions/domain.exception-codes';
 import { LikeStatus } from 'src/core/enums/like-status.enum';
 import { calculateLikeDislike } from 'src/core/utils/calculate-like-dislike.util';
-import { PostsQuerySqlRepository } from '../../infrastructure/sql/repositories/posts-query-sql.repository';
 import { PostsSqlRepository } from '../../infrastructure/sql/repositories/posts-sql.repository';
 
 export class UpdatePostLikeStatusCommand {
@@ -22,40 +22,47 @@ export class UpdatePostLikeStatusUseCase implements ICommandHandler<
 > {
   constructor(
     private postsRepo: PostsSqlRepository,
-    private readonly postsQueryRepo: PostsQuerySqlRepository,
+    private dataSource: DataSource,
   ) {}
 
   async execute(command: UpdatePostLikeStatusCommand): Promise<void> {
     const { postId, userId, likeStatus } = command;
 
-    const postInstance = await this.postsRepo.findById(postId);
+    await this.dataSource.transaction(async (manager) => {
+      const postInstance = await this.postsRepo.findByIdForUpdate(
+        postId,
+        manager,
+      );
 
-    if (!postInstance)
-      throw new DomainException({
-        code: DomainExceptionCode.NotFound,
-        message: `This post with ${postId} was not found`,
-      });
+      if (!postInstance)
+        throw new DomainException({
+          code: DomainExceptionCode.NotFound,
+          message: `This post with ${postId} was not found`,
+        });
 
-    const prevLike = await this.postsQueryRepo.findUserCurrentLikeStatus(
-      userId,
-      postId,
-    );
+      const prevLike = await this.postsRepo.findUserCurrentLikeStatus(
+        postId,
+        userId,
+        manager,
+      );
 
-    const nextLike = likeStatus;
+      const nextLike = likeStatus;
 
-    if (prevLike === nextLike) return;
+      if (prevLike === nextLike) return;
 
-    const { likes, disLikes } = calculateLikeDislike(
-      prevLike ?? LikeStatus.None,
-      nextLike,
-    );
+      const { likes, disLikes } = calculateLikeDislike(
+        prevLike ?? LikeStatus.None,
+        nextLike,
+      );
 
-    return this.postsRepo.setLikeStatusForPost(
-      postId,
-      userId,
-      likes,
-      disLikes,
-      likeStatus,
-    );
+      return this.postsRepo.setLikeStatusForPost(
+        postId,
+        userId,
+        likes,
+        disLikes,
+        likeStatus,
+        manager,
+      );
+    });
   }
 }

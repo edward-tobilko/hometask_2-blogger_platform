@@ -1,34 +1,29 @@
-import { Command, CommandHandler, ICommandHandler } from '@nestjs/cqrs';
+import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 
 import { BlogSubscriptionsRepository } from '../../infrastructure/sql/repositories/blog-subscriptions.repository';
 import { DomainException } from 'src/core/exceptions/domain.exception';
 import { DomainExceptionCode } from 'src/core/exceptions/domain.exception-codes';
-import { BlogSubscriptionsOrmEntity } from '../../infrastructure/sql/schemas/blog-subscription-orm.entity';
 import { BlogsSqlRepository } from '../../infrastructure/sql/repositories/blogs-sql.repository';
 import { CreateBlogSubscriptionDomainDto } from '../../domain/dto/create-blog-subscription.domain-dto';
 
-export class SubscribeToBlogCommand extends Command<BlogSubscriptionsOrmEntity> {
+export class SubscribeToBlogCommand {
   constructor(
-    public userId: string,
     public blogId: string,
-  ) {
-    super();
-  }
+    public userId: string,
+  ) {}
 }
 
 @CommandHandler(SubscribeToBlogCommand)
 export class SubscribeToBlogUseCase implements ICommandHandler<
   SubscribeToBlogCommand,
-  BlogSubscriptionsOrmEntity
+  void
 > {
   constructor(
     private blogSubscriptionRepo: BlogSubscriptionsRepository,
     private blogsRepo: BlogsSqlRepository,
   ) {}
 
-  async execute(
-    command: SubscribeToBlogCommand,
-  ): Promise<BlogSubscriptionsOrmEntity> {
+  async execute(command: SubscribeToBlogCommand): Promise<void> {
     const existingBlog = await this.blogsRepo.findById(command.blogId);
 
     if (!existingBlog) {
@@ -42,9 +37,9 @@ export class SubscribeToBlogUseCase implements ICommandHandler<
      * @throws {Error} - Для "BadRequest" специальный формат вывода extensions -> domain-exceptions.filter.ts
      */
     const existingSubscription =
-      await this.blogSubscriptionRepo.existsByUserAndBlog(
-        command.userId,
+      await this.blogSubscriptionRepo.existsByBlogAndUser(
         command.blogId,
+        command.userId,
       );
 
     if (existingSubscription) {
@@ -57,8 +52,8 @@ export class SubscribeToBlogUseCase implements ICommandHandler<
       });
     }
 
-    return this.blogSubscriptionRepo.createAndSave(
-      new CreateBlogSubscriptionDomainDto(command.userId, command.blogId),
+    await this.blogSubscriptionRepo.createAndSave(
+      new CreateBlogSubscriptionDomainDto(command.blogId, command.userId),
     );
   }
 }

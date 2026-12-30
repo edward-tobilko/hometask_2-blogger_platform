@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 
 import { UserExternalViewDto } from './external-dto/users.external-view-dto';
 import { DomainException } from 'src/core/exceptions/domain.exception';
@@ -56,6 +56,16 @@ export class UsersExternalQueryRepository {
     }
 
     return UserExternalViewDto.mapToView(userInstance);
+  }
+
+  async findLoginsByIds(
+    ids: string[],
+  ): Promise<{ id: string; login: string }[]> {
+    return this.userRepo.find({
+      where: { id: In(ids) },
+      withDeleted: true, // без этого TypeORM сам добавит deleted_at IS NULL, а история игры должна показывать логины удалённых;
+      select: { id: true, login: true }, // читаем (SELECT) из БД только эти 2 свойства и их же возвращаем;
+    });
   }
 }
 

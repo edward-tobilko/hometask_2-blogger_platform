@@ -2,13 +2,18 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
 import { CreatePostDomainDto } from '../../../domain/dto/create-post.domain-dto';
 import { UpdatePostDomainDto } from '../../../domain/dto/update-post.domain-dto';
+import { BlogOrmEntity } from 'src/modules/bloggers-platform/blogs/infrastructure/sql/schemas/blog-orm.entity';
 
 @Entity('posts')
+@Index('IDX_posts_blog_id_created_at', ['blogId', 'createdAt'])
 export class PostOrmEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string; // PK
@@ -23,11 +28,9 @@ export class PostOrmEntity {
   content!: string; // dto
 
   @Column({ name: 'blog_id', type: 'uuid' })
-  blogId!: string; // FK + blog name
+  blogId!: string; // FK
 
-  @Column({ name: 'blog_name', type: 'varchar', nullable: true })
-  blogName!: string | null;
-
+  @Index('IDX_posts_created_at')
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 
@@ -37,15 +40,18 @@ export class PostOrmEntity {
   @Column({ name: 'dislikes_count', type: 'int', default: 0 })
   dislikesCount!: number; // денормализация
 
-  static create(dto: CreatePostDomainDto, blogName: string): PostOrmEntity {
+  // * JOINS
+  @ManyToOne(() => BlogOrmEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'blog_id', foreignKeyConstraintName: 'FK_posts_blog_id' })
+  blog!: BlogOrmEntity;
+
+  static create(dto: CreatePostDomainDto): PostOrmEntity {
     const postInstance = new PostOrmEntity();
 
     postInstance.title = dto.title;
     postInstance.shortDescription = dto.shortDescription;
     postInstance.content = dto.content;
     postInstance.blogId = dto.blogId;
-
-    postInstance.blogName = blogName;
 
     return postInstance;
   }
