@@ -11,6 +11,7 @@ import { GameOrmEntity } from 'src/modules/quiz-game/pair-game/infrastructure/sc
 import { PlayerProgressOrmEntity } from 'src/modules/quiz-game/pair-game/infrastructure/schemas/player-progress-orm.entity';
 import { GameStatusEnum } from 'src/modules/quiz-game/pair-game/domain/game-status.enum';
 import { QUESTIONS_PER_GAME } from 'src/modules/quiz-game/pair-game/domain/constants';
+import { DomainExceptionCode } from 'src/core/exceptions/domain.exception-codes';
 
 import { seedQuestions } from 'test/helpers/questions-seed.helper';
 
@@ -45,6 +46,8 @@ describe('Pair game — concurrent connections (integration)', () => {
   afterAll(async () => {
     await moduleRef.close();
   });
+
+  const ROUNDS = 5;
 
   const connect = (userId: string) =>
     commandBus.execute(new ConnectToPairCommand(userId));
@@ -83,5 +86,53 @@ describe('Pair game — concurrent connections (integration)', () => {
     );
 
     expect(Number(total)).toBe(activeGames * QUESTIONS_PER_GAME);
+  });
+
+  it('two players connecting at the same time with no pending game are paired into one active game', async () => {
+    for (let round = 0; round < ROUNDS; round++) {
+      await gamesRepo.query(
+        'TRUNCATE TABLE game_questions, players_progress, quiz_games RESTART IDENTITY CASCADE',
+      );
+
+      const [first, second] = await Promise.all([
+        connect(randomUUID()),
+        connect(randomUUID()),
+      ]);
+
+      expect(first.id).toBe(second.id); // оба в одной игре;
+      expect(await gamesRepo.count()).toBe(1);
+      expect(await gamesRepo.countBy({ status: GameStatusEnum.ACTIVE })).toBe(
+        1,
+      );
+      expect(await progressRepo.countBy({ gameId: first.id })).toBe(2);
+    }
+  });
+
+  it('same user connecting twice at the same time gets one game and one Forbidden (403)', async () => {
+    for (let round = 0; round < ROUNDS; round++) {
+      await gamesRepo.query(
+        'TRUNCATE TABLE game_questions, players_progress, quiz_games RESTART IDENTITY CASCADE',
+      );
+
+      const userId = randomUUID();
+
+      const results = await Promise.allSettled([
+        connect(userId),
+        connect(userId),
+      ]); // нужно дождаться обоих результатов, включая отклонённый, а .all упал бы на первом reject!
+
+      const fulfilled = results.filter((r) => r.status === 'fulfilled');
+      const rejected = results.filter(
+        (r): r is PromiseRejectedResult => r.status === 'rejected',
+      );
+
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason).toMatchObject({
+        code: DomainExceptionCode.Forbidden,
+      });
+      expect(await progressRepo.countBy({ userId })).toBe(1);
+      expect(await gamesRepo.count()).toBe(1);
+    }
   });
 });
