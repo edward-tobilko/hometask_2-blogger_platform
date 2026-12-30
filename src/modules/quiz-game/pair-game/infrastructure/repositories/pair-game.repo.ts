@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, In, Not, Repository } from 'typeorm';
+import { EntityManager, In, Not } from 'typeorm';
 
 import { GameOrmEntity } from '../schemas/game-orm.entity';
 import { PlayerProgressOrmEntity } from '../schemas/player-progress-orm.entity';
@@ -12,10 +11,13 @@ import { AnswerOrmEntity } from '../schemas/answer-orm.entity';
 
 @Injectable()
 export class PairGameRepository {
-  constructor(
-    @InjectRepository(PlayerProgressOrmEntity)
-    private playerProgressRepo: Repository<PlayerProgressOrmEntity>,
-  ) {}
+  private static readonly MATCHMAKING_LOCK_KEY = 1001;
+
+  async lockMatchmaking(manager: EntityManager): Promise<void> {
+    await manager.query(`SELECT pg_advisory_xact_lock($1)`, [
+      PairGameRepository.MATCHMAKING_LOCK_KEY,
+    ]); // advisory lock - это замок на число, которое мы сами выбираем;
+  }
 
   async findPendingGame(manager: EntityManager): Promise<GameOrmEntity | null> {
     return manager.getRepository(GameOrmEntity).findOne({
@@ -23,7 +25,6 @@ export class PairGameRepository {
         status: GameStatusEnum.PENDING_SECOND_PLAYER,
       },
       order: { pairCreatedDate: 'ASC' }, // самая старая ожидающая игра — тот, кто ждёт дольше всех, получает пару первым;
-      lock: { mode: 'pessimistic_write', onLocked: 'skip_locked' }, // FOR UPDATE SKIP LOCKED говорит базе: «если строка уже залочена кем-то, не жди, пропусти её и возьми следующую игру в статусе pending»;
     });
   }
 
@@ -39,9 +40,10 @@ export class PairGameRepository {
   }
 
   async findUnfinishedGameProgressByUserId(
+    manager: EntityManager,
     userId: string,
   ): Promise<PlayerProgressOrmEntity | null> {
-    return this.playerProgressRepo.findOne({
+    return manager.getRepository(PlayerProgressOrmEntity).findOne({
       where: {
         userId,
 

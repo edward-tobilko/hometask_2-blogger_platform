@@ -26,21 +26,26 @@ export class ConnectToPairUseCase implements ICommandHandler<
   ) {}
 
   async execute({ userId }: ConnectToPairCommand): Promise<{ id: string }> {
-    const isGameProgress =
-      await this.pairGameRepo.findUnfinishedGameProgressByUserId(userId);
-
-    // * При повторном создании игры (connection end-point), делаем проверку на 403.
-    if (isGameProgress) {
-      throw new DomainException({
-        code: DomainExceptionCode.Forbidden,
-        message: `Current user is already participating in active pair`,
-      });
-    }
-
     // * Одна транзакция (все или ничего) / одно чтение с гонкой / три записи (игра, прогресс, вопросы):
-    const joinedGame = await this.dataSource.transaction(async (manager) => {
+    return this.dataSource.transaction(async (manager) => {
+      await this.pairGameRepo.lockMatchmaking(manager); // один подбор пары за раз, замок снимется сам на COMMIT / ROLLBACK;
+
+      const isGameProgress =
+        await this.pairGameRepo.findUnfinishedGameProgressByUserId(
+          manager,
+          userId,
+        );
+
+      // * При повторном создании игры (connection end-point), делаем проверку на 403.
+      if (isGameProgress) {
+        throw new DomainException({
+          code: DomainExceptionCode.Forbidden,
+          message: `Current user is already participating in active pair`,
+        });
+      }
+
       // * 1. Ищу чужую ожидающую игру.
-      const pendingGame = await this.pairGameRepo.findPendingGame(manager); // SELECT ... FOR UPDATE SKIP LOCKED — лочит G1;
+      const pendingGame = await this.pairGameRepo.findPendingGame(manager);
 
       // * 2. Если нашлась -> присоединяюсь и сразу выхожу.
       if (pendingGame) {
@@ -85,15 +90,10 @@ export class ConnectToPairUseCase implements ICommandHandler<
           id: pendingGame.id,
         };
       }
-    });
 
-    // * 3. Сохранил и вернул результат, а если игра не нашлась, колбэк ничего не возвращает, joinedGame будет undefined, и код пойдёт создавать новую игру.
-    if (joinedGame) return joinedGame;
+      // * 3. Если никто не ждет -> создаю свою игру в памяти.
+      const gameEntity = GameOrmEntity.createPairGame();
 
-    // * 4. Если никто не ждет -> создаю свою игру в памяти.
-    const gameEntity = GameOrmEntity.createPairGame();
-
-    await this.dataSource.transaction(async (manager) => {
       await this.pairGameRepo.saveGame(gameEntity, manager);
 
       const firstPlayerProgressEntity =
@@ -103,10 +103,10 @@ export class ConnectToPairUseCase implements ICommandHandler<
         firstPlayerProgressEntity,
         manager,
       );
-    });
 
-    return {
-      id: gameEntity.id,
-    };
+      return {
+        id: gameEntity.id,
+      };
+    });
   }
 }
