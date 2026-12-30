@@ -171,7 +171,7 @@ Base URL: `/api`
 | `GET`  | `/pair-game-quiz/pairs/:id`                | Bearer JWT | Game by id, including finished (`403` if not a participant)         |
 | `POST` | `/pair-game-quiz/pairs/my-current/answers` | Bearer JWT | Answer the next question (`403` if no active game or all answered)  |
 
-> Full interactive documentation available at `/swagger` (Swagger UI).
+> Full interactive documentation available at `/api` (Swagger UI).
 
 ---
 
