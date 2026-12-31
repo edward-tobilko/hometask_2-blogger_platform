@@ -1,6 +1,7 @@
 import { CommandBus } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource, Repository } from 'typeorm';
+import { randomUUID } from 'crypto';
 
 import { QuestionOrmEntity } from 'src/modules/quiz-game/questions/infrastructure/schemas/question-orm.entity';
 import { configModule } from 'src/config/dynamic-config.module';
@@ -9,6 +10,11 @@ import { CoreModule } from 'src/core/core.module';
 import { CreateQuestionCommand } from 'src/modules/quiz-game/questions/application/use-cases/create-question.use-case';
 import { DeleteQuestionCommand } from 'src/modules/quiz-game/questions/application/use-cases/delete-question.use-case';
 import { DomainExceptionCode } from 'src/core/exceptions/domain.exception-codes';
+import { QUESTIONS_PER_GAME } from 'src/modules/quiz-game/pair-game/domain/constants';
+import { ConnectToPairCommand } from 'src/modules/quiz-game/pair-game/application/use-cases/connect-to-pair.use-case';
+import { GameQuestionOrmEntity } from 'src/modules/quiz-game/pair-game/infrastructure/schemas/game-question-orm.entity';
+
+import { seedQuestions } from 'test/helpers/questions-seed.helper';
 
 describe('Quiz questions — delete (integration)', () => {
   let moduleRef: TestingModule;
@@ -28,7 +34,7 @@ describe('Quiz questions — delete (integration)', () => {
 
   beforeEach(async () => {
     await questionsRepo.query(
-      'TRUNCATE TABLE quiz_questions RESTART IDENTITY CASCADE',
+      'TRUNCATE TABLE game_questions, players_progress, quiz_games, quiz_questions RESTART IDENTITY CASCADE',
     );
   });
 
@@ -86,5 +92,31 @@ describe('Quiz questions — delete (integration)', () => {
     await expect(deleteQuestion(id)).rejects.toMatchObject({
       code: DomainExceptionCode.NotFound,
     });
+  });
+
+  it('throws BadRequest (400) and keeps the question when it was already used in a game', async () => {
+    await seedQuestions(moduleRef.get(DataSource), QUESTIONS_PER_GAME);
+
+    // * второй игрок запускает игру -> 5 вопросов попадают в game_questions (FK RESTRICT);
+    const { id: gameId } = await commandBus.execute(
+      new ConnectToPairCommand(randomUUID()),
+    );
+
+    await commandBus.execute(new ConnectToPairCommand(randomUUID()));
+
+    const usedQuestion = await moduleRef
+      .get(DataSource)
+      .getRepository(GameQuestionOrmEntity)
+      .findOneByOrFail({ gameId, position: 1 });
+
+    await expect(deleteQuestion(usedQuestion.questionId)).rejects.toMatchObject(
+      {
+        code: DomainExceptionCode.BadRequest,
+      },
+    );
+
+    expect(await questionsRepo.existsBy({ id: usedQuestion.questionId })).toBe(
+      true,
+    );
   });
 });
